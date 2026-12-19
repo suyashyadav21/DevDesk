@@ -1362,13 +1362,70 @@ class Database:
                     (like, like, like),
                 ):
                     results.append({"kind": "handoff", "id": r["id"], "title": f"{r['project_name']} · {r['handoff_type']}", "sub": f"Agent: {r['agent_profile']}", "href": "#/ai-handoff"})
+                # v3.0+ tables
+                for r in conn.execute(
+                    "SELECT id, display_name, provider, model FROM agent_profiles WHERE display_name LIKE ? OR provider LIKE ? OR description LIKE ? LIMIT 5",
+                    (like, like, like),
+                ):
+                    results.append({"kind": "agent", "id": r["id"], "title": r["display_name"], "sub": f"AI Agent · {r['provider']} {r['model']}".strip(), "href": "#/ai-agents"})
+                for r in conn.execute(
+                    "SELECT id, objective, agent_id, status FROM agent_tasks WHERE objective LIKE ? OR report LIKE ? LIMIT 5",
+                    (like, like),
+                ):
+                    results.append({"kind": "agent_task", "id": r["id"], "title": r["objective"], "sub": f"{r['agent_id']} · {r['status']}", "href": "#/ai-agents"})
+                for r in conn.execute(
+                    "SELECT id, service_name, plan_name, usage_percent FROM ai_quotas WHERE service_name LIKE ? OR plan_name LIKE ? LIMIT 4",
+                    (like, like),
+                ):
+                    results.append({"kind": "quota", "id": r["id"], "title": r["service_name"], "sub": f"{r['plan_name'] or 'Quota'} · {r['usage_percent']}% used", "href": "#/ai-quotas"})
+                for r in conn.execute(
+                    "SELECT id, title, category FROM knowledge_entries WHERE title LIKE ? OR content LIKE ? OR tags_json LIKE ? LIMIT 6",
+                    (like, like, like),
+                ):
+                    results.append({"kind": "knowledge", "id": r["id"], "title": r["title"], "sub": f"KB · {r['category']}", "href": "#/knowledge"})
+                for r in conn.execute(
+                    "SELECT id, title, language, code FROM snippets WHERE title LIKE ? OR description LIKE ? OR code LIKE ? OR tags_json LIKE ? LIMIT 6",
+                    (like, like, like, like),
+                ):
+                    results.append({"kind": "snippet", "id": r["id"], "title": r["title"], "sub": f"Snippet · {r['language']}", "copy": r["code"]})
+                for r in conn.execute(
+                    "SELECT id, entry_date, work_completed FROM journal_entries WHERE work_completed LIKE ? OR lessons_learned LIKE ? OR tags_json LIKE ? LIMIT 5",
+                    (like, like, like),
+                ):
+                    results.append({"kind": "journal", "id": r["id"], "title": f"Journal · {r['entry_date']}", "sub": (r["work_completed"] or "")[:80], "href": "#/journal"})
+                for r in conn.execute(
+                    "SELECT id, name FROM workspaces WHERE name LIKE ? LIMIT 4",
+                    (like,),
+                ):
+                    results.append({"kind": "workspace", "id": r["id"], "title": r["name"], "sub": "Workspace profile", "href": "#/launcher"})
             finally:
                 conn.close()
-        return results[:limit]
+        return results[: max(1, min(limit, 50))]
 
     # ── Export & Safe Restore ────────────────────────────────────────────────
 
     def export_data(self) -> dict[str, Any]:
+        with self._lock:
+            c = self._connect()
+            try:
+                v3_dump = {}
+                for tbl in (
+                    "agent_profiles",
+                    "agent_tasks",
+                    "ai_quotas",
+                    "ai_quota_snapshots",
+                    "knowledge_entries",
+                    "snippets",
+                    "journal_entries",
+                    "workspaces",
+                ):
+                    try:
+                        v3_dump[tbl] = [dict(r) for r in c.execute(f"SELECT * FROM {tbl}").fetchall()]
+                    except sqlite3.OperationalError:
+                        v3_dump[tbl] = []
+            finally:
+                c.close()
+
         return {
             "app": "DevDesk",
             "exported_at": utc_now_iso(),
@@ -1381,6 +1438,7 @@ class Database:
             "work_sessions": self.list_sessions(limit=200),
             "handoff_templates": self.list_handoff_templates(),
             "handoff_history": self.list_handoff_history(limit=100),
+            **v3_dump,
         }
 
     def restore_from_json(self, payload: dict[str, Any]) -> dict[str, int]:

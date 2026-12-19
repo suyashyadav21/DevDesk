@@ -20,9 +20,9 @@ def open_in_explorer(raw_path: str) -> None:
 def open_in_powershell(raw_path: str) -> None:
     target = validate_directory_path(raw_path, must_exist=True)
     if os.name == "nt":
-        # Safe argument array; never interpolates path into a shell string.
+        # Safe argument array with -NoProfile so untrusted profile scripts are not executed.
         subprocess.Popen(
-            ["powershell.exe", "-NoExit", "-WorkingDirectory", str(target)],
+            ["powershell.exe", "-NoProfile", "-NoExit", "-WorkingDirectory", str(target)],
             cwd=str(target),
             shell=False,
             creationflags=subprocess.CREATE_NEW_CONSOLE,

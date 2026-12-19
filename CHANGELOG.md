@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.1.0 — 2026-12-20
+
+### Fixed
+- **Windows loopback 403 reset (`WinError 10053`)**: `_send_error_json()` now drains small unread request bodies before responding so CSRF/origin rejections cleanly return HTTP 403 instead of aborting the socket.
+- **Full v3 backup/export coverage**: `Database.export_data()` now exports every v3 table (`agent_profiles`, `agent_tasks`, `ai_quotas`, `ai_quota_snapshots`, `knowledge_entries`, `snippets`, `journal_entries`, `workspaces`).
+- **Universal search coverage (`Ctrl+K`)**: Extended `universal_search()` and `palette.js` icon mapping to search across all v3 tables (agents, agent tasks, quotas, knowledge base, snippets, journal, workspaces).
+- **PowerShell launcher hardening**: Added `-NoProfile` to `powershell.exe` launch arguments so untrusted profile scripts are not implicitly executed.
+
+### Added
+- **5-Column Kanban Board & Milestone Roadmap** (`frontend/js/views/notes_tasks.js`): Backlog / To Do / In Progress / Review / Completed columns with accessible `<select>` status controls (no drag-and-drop required) plus optional drag-and-drop, filters, and a visual milestone roadmap view.
+- **Portable Distribution Builder** (`tools/build_portable.py`): Packages a clean, personal-data-free `dist/DevDesk-v3.1.0-portable.zip`.
+- **GitHub Release Docs**: Added `CONTRIBUTING.md` and `SECURITY.md`.
+
 ## v3.0.0 — 2026-12-20
 
 ### Added

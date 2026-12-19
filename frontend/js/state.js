@@ -13,7 +13,7 @@ export const ACCENT_PRESETS = [
 ];
 
 export const state = {
-  app: { name: "DevDesk", version: "2.1.0", schema_version: 2 },
+  app: { name: "DevDesk", version: "3.1.0", schema_version: 3 },
   settings: {
     display_name: "Suyash",
     discovery_dir: "C:\\Projects",

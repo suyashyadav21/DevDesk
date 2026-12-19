@@ -162,6 +162,14 @@ class DevDeskHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_error_json(self, status: int, message: str) -> None:
+        # Drain small unread request body on Windows loopback so 403/400 responses
+        # are never aborted with WinError 10053 (TCP RST).
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if 0 < length <= 65536 and self.rfile is not None:
+                self.rfile.read(length)
+        except Exception:
+            pass
         self._send_json(status, {"error": message})
 
     def _read_json_body(self) -> dict[str, Any]:

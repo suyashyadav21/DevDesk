@@ -151,6 +151,16 @@ class MigrationAndPreservationTests(unittest.TestCase):
             upd2 = v3.update_task_board_status(t["id"], "completed")
             self.assertEqual(upd2["status"], "completed")
 
+            # Verify v3 export includes ALL v3 tables
+            exp = db.export_data()
+            for key in ("agent_profiles", "agent_tasks", "ai_quotas", "knowledge_entries", "snippets", "journal_entries", "workspaces"):
+                self.assertIn(key, exp)
+
+            # Verify universal search covers v3 tables
+            v3.create_knowledge({"title": "UniqueSearchTokenKB", "content": "Details"})
+            hits = db.universal_search("UniqueSearchTokenKB")
+            self.assertTrue(any(h["kind"] == "knowledge" for h in hits))
+
 
 class DiscoveryGitAndStorageTests(unittest.TestCase):
     def test_discover_git_and_intelligence(self) -> None:
@@ -332,7 +342,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.0.0")
+        self.assertEqual(health["version"], "3.1.0")
         self.assertEqual(health["schema_version"], 3)
 
         # Add project

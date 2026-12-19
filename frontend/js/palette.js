@@ -119,7 +119,12 @@ export function openPalette(hooks = {}) {
     if (!trimmed) { renderList(localMatches, ""); return; }
     try {
       const res = await api.get(`/api/search?q=${encodeURIComponent(trimmed)}`);
-      const iconMap = { project: "projects", note: "fileText", task: "tasks", command: "copy", milestone: "flag", handoff: "sparkles" };
+      const iconMap = {
+        project: "projects", note: "fileText", task: "tasks", command: "copy",
+        milestone: "flag", handoff: "sparkles", agent: "cpu", agent_task: "tasks",
+        quota: "barChart", knowledge: "fileText", snippet: "terminal",
+        journal: "flag", workspace: "play",
+      };
       const remote = (res.results || []).map((r) => ({
         group: r.kind.charAt(0).toUpperCase() + r.kind.slice(1) + "s",
         title: r.title,
