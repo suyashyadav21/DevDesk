@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.2.0 — 2026-12-20
+
+### Design & UX Overhaul
+- **Refined Design Tokens** (`frontend/styles/tokens.css`, `components.css`, `views.css`): Layered obsidian (`#08080A` / `#0D0D11` / `#111116` / `#191922`), OLED black (`#000000`), and warm light (`#F5F4F0`) surfaces with subtle inset specular highlights (`--surface-highlight`), `--info` semantic token, tighter tracking, crisp focus rings, and expanded compact density rules.
+- **Categorized Settings Workspace** (`frontend/js/views/settings.js`): Redesigned into a sticky two-column categorized layout (`Appearance`, `General & Workspace`, `Dashboard`, `Focus & Timers`, `Performance`, `Data & Backups`, `Keyboard Shortcuts`, `Privacy & Security`, `About`) where every visible control persists to SQLite.
+- **Snippet Vault Line Numbers** (`frontend/js/views/snippets.js`): Added aligned CSS counter line-number gutters and refined code presentation while keeping highlighting XSS-safe.
+- **Kanban Visual Polish** (`frontend/js/views/notes_tasks.js`): Added status-colored column indicator dots and `.drag-over` drop-zone highlights alongside accessible `<select>` controls.
+- **Portable Distribution**: Rebuilt `dist/DevDesk-v3.2.0-portable.zip` (personal-data-free).
+
 ## v3.1.0 — 2026-12-20
 
 ### Fixed

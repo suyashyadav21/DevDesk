@@ -16,8 +16,9 @@
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
   white-space: nowrap;
-  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 
 .btn svg {
@@ -99,7 +100,8 @@
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   padding: var(--sp-4);
-  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 
 .card-interactive:hover {

@@ -775,6 +775,122 @@
   }
 }
 
+/* ── v3.2 Categorized Settings Shell, Snippet Lines & Kanban Polish ─────── */
+.settings-shell {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+  max-width: 980px;
+}
+
+.settings-nav {
+  position: sticky;
+  top: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.settings-nav-btn:hover {
+  background: var(--elevated);
+  color: var(--text-primary);
+}
+
+.settings-nav-btn.active {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.settings-nav-btn.active svg {
+  color: var(--accent);
+}
+
+.settings-nav-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.code-lined {
+  counter-reset: line;
+  padding: 10px 0 !important;
+}
+
+.code-line {
+  display: block;
+  padding: 0 12px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.code-line::before {
+  counter-increment: line;
+  content: counter(line);
+  display: inline-block;
+  width: 34px;
+  padding-right: 10px;
+  margin-right: 10px;
+  text-align: right;
+  color: var(--text-muted);
+  opacity: 0.5;
+  border-right: 1px solid var(--border-subtle);
+  user-select: none;
+  font-size: 11px;
+}
+
+.kanban-col.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.kanban-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.project-card {
+  box-shadow: var(--shadow-sm);
+}
+
+.kpi-card {
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 820px) {
+  .settings-shell {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+}
+
 /* Responsive adjustments */
 @media (max-width: 1060px) {
   .kpi-grid {

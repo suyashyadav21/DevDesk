@@ -9,11 +9,11 @@ import { navigate, state } from "../state.js";
 import { escapeHtml, formatRelativeTime, toast } from "../ui.js";
 
 const BOARD_COLS = [
-  { id: "backlog", label: "Backlog" },
-  { id: "todo", label: "To Do" },
-  { id: "in_progress", label: "In Progress" },
-  { id: "review", label: "Review" },
-  { id: "completed", label: "Completed" },
+  { id: "backlog", label: "Backlog", color: "var(--text-muted)" },
+  { id: "todo", label: "To Do", color: "var(--info)" },
+  { id: "in_progress", label: "In Progress", color: "var(--accent)" },
+  { id: "review", label: "Review", color: "var(--warning)" },
+  { id: "completed", label: "Completed", color: "var(--success)" },
 ];
 
 const taskFilters = { status: "all", priority: "", projectId: "", query: "" };
@@ -100,7 +100,7 @@ export async function renderNotesTasks(root, hooks) {
             const colTasks = filteredTasks.filter((t) => (t.board_status || (t.status === "completed" ? "completed" : "todo")) === col.id);
             return `
               <div class="kanban-col" data-kcol="${col.id}">
-                <div class="kanban-col-head"><span>${escapeHtml(col.label)}</span><span class="badge">${colTasks.length}</span></div>
+                <div class="kanban-col-head"><span><span class="kanban-dot" style="background:${col.color}"></span>${escapeHtml(col.label)}</span><span class="badge">${colTasks.length}</span></div>
                 ${colTasks.map((t) => `
                   <article class="card" draggable="true" data-ktask="${t.id}" style="padding:10px;display:flex;flex-direction:column;gap:6px;cursor:grab">
                     <div style="font-size:12.5px;font-weight:500;${col.id === "completed" ? "text-decoration:line-through;color:var(--text-muted)" : ""}">${escapeHtml(t.title)}</div>
@@ -219,9 +219,11 @@ export async function renderNotesTasks(root, hooks) {
       card.addEventListener("dragstart", (e) => e.dataTransfer?.setData("text/plain", card.getAttribute("data-ktask")));
     });
     root.querySelectorAll("[data-kcol]").forEach((col) => {
-      col.addEventListener("dragover", (e) => e.preventDefault());
+      col.addEventListener("dragover", (e) => { e.preventDefault(); col.classList.add("drag-over"); });
+      col.addEventListener("dragleave", () => col.classList.remove("drag-over"));
       col.addEventListener("drop", (e) => {
         e.preventDefault();
+        col.classList.remove("drag-over");
         const tid = Number(e.dataTransfer?.getData("text/plain"));
         if (tid) moveTask(tid, col.getAttribute("data-kcol"));
       });

@@ -1,29 +1,24 @@
-# DevDesk v3.1.0 — Build Report
+# DevDesk v3.2.0 — Build Report
 
 **Date:** 2026-12-20  
-**Version:** 3.1.0 (SQLite schema v3)  
-**Baseline:** `a740a63` (v3.0.0, branch `main`)  
+**Version:** 3.2.0 (SQLite schema v3)  
+**Baseline:** `e3d6f29` (tag `v3.1.0`, branch `main`)  
 **Workspace:** `C:\Projects\DevDesk`
 
-## Bugs Discovered & Fixed
-1. **Windows loopback `WinError 10053` on 403 rejections**: `_send_error_json()` in `backend/server.py` now drains small unread request bodies before responding so CSRF/origin rejections reliably deliver HTTP 403 instead of aborting the socket.
-2. **Incomplete v3 backup/export**: `Database.export_data()` in `backend/db.py` now exports every v3 table (`agent_profiles`, `agent_tasks`, `ai_quotas`, `ai_quota_snapshots`, `knowledge_entries`, `snippets`, `journal_entries`, `workspaces`).
-3. **Incomplete universal search (`Ctrl+K`)**: Extended `universal_search()` in `backend/db.py` and icon mappings in `frontend/js/palette.js` across all v3 tables.
-4. **PowerShell profile hardening**: Added `-NoProfile` to `powershell.exe` launch arguments in `backend/actions.py`.
+## Design & UX Overhaul Summary
+- **Design Tokens (`frontend/styles/tokens.css`)**: Upgraded layered surfaces for Obsidian Dark (`#08080A` / `#0D0D11` / `#111116` / `#191922`), OLED Black (`#000000`), and Warm Light (`#F5F4F0`), added `--surface-highlight`, `--info`/`--info-soft`, `--shadow-xs`, expanded compact density spacing, and refined easing curve.
+- **Components (`frontend/styles/components.css`)**: Added subtle inset surface elevation to cards and crisp depth shadows to buttons.
+- **Categorized Settings (`frontend/js/views/settings.js`)**: Replaced stacked settings cards with a sticky two-column categorized workspace (9 categories, persisted active category, responsive horizontal tab strip under 820px).
+- **Snippet Vault (`frontend/js/views/snippets.js`)**: Added aligned CSS line-number gutters (`code-lined` / `code-line`) with XSS-safe syntax highlighting.
+- **Kanban Board (`frontend/js/views/notes_tasks.js`)**: Added color-coded column status dots and `.drag-over` drop-zone highlighting while keeping accessible `<select>` controls.
 
-## Completed v3.1.0 Improvements
-- **5-Column Kanban Board & Milestone Roadmap UI** (`frontend/js/views/notes_tasks.js`): Backlog / To Do / In Progress / Review / Completed columns with accessible `<select>` status controls + optional drag-and-drop, filters, and a visual milestone roadmap.
-- **Portable Distribution Builder** (`tools/build_portable.py`): Produced clean, personal-data-free `dist/DevDesk-v3.1.0-portable.zip` (65 files, 174,980 bytes).
-- **Release Docs**: Added `CONTRIBUTING.md` and `SECURITY.md`, updated `CHANGELOG.md` and `BUILD_REPORT.md`.
+## Database Preservation
+- Pre-v3.2 consistent online SQLite backup created at `data/backups/devdesk-pre-v3.2-backup.db` (`184,320` bytes, schema v3).
+- No schema changes; all user data preserved intact.
 
-## Database Preservation & Backup
-- Pre-v3.1 consistent SQLite backup saved at `data/backups/devdesk-pre-v3.1-backup.db` (184,320 bytes, schema v3, 22 tables).
-- All existing user records preserved intact.
-
-## Verification Status
-- **Automated `unittest` Suite**: Run via `python -m unittest discover -s tests -v`.
-- **Portable ZIP**: `C:\Projects\DevDesk\dist\DevDesk-v3.1.0-portable.zip` (65 files, 174,980 bytes).
-- **Visual Browser Review**: Not executed in this session (no screenshots captured).
+## Verification
+- Automated `unittest` suite, JavaScript syntax validation, and portable ZIP build executed.
+- **Visual browser verification**: Not performed in this session (no screenshots captured). Launch `run.bat` to visually inspect Obsidian Dark, OLED Black, Warm Light, Compact density, Settings, Kanban, and Snippet Vault in your browser.
 
 ## Launch Instructions
 ```powershell

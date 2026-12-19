@@ -15,7 +15,10 @@ function highlightCodeSafe(code) {
   out = out.replace(/(\/\/[^\n]*|#[^\n]*)/g, '<span style="color:var(--text-muted)">$1</span>');
   out = out.replace(/(&quot;[^&]*&quot;|&#39;[^&]*&#39;)/g, '<span style="color:var(--success)">$1</span>');
   out = out.replace(/\b(def|class|return|import|from|const|let|var|function|async|await|fn|pub|struct|if|else|for|while|try|except|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE)\b/g, '<span style="color:var(--accent)">$1</span>');
-  return out;
+  return out
+    .split("\n")
+    .map((line) => `<span class="code-line">${line || " "}</span>`)
+    .join("");
 }
 
 export async function renderSnippets(root) {
@@ -79,7 +82,7 @@ export async function renderSnippets(root) {
                   <button class="fav-btn" type="button" data-sn-del="${s.id}">${icon("trash", 13)}</button>
                 </div>
               </div>
-              <pre class="code-block" style="max-height:180px;overflow:auto">${highlightCodeSafe(s.code)}</pre>
+              <pre class="code-block code-lined" style="max-height:200px;overflow:auto">${highlightCodeSafe(s.code)}</pre>
               <div style="display:flex;justify-content:flex-end"><button class="btn btn-sm" type="button" data-sn-copy="${s.id}">${icon("copy", 12)}Copy snippet</button></div>
             </div>
           `).join("")}
