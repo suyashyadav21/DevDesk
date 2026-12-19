@@ -409,6 +409,8 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     ],
                     "agent_tasks_summary": self.server.v3.list_agent_tasks()[:4],
                     "journal_summary": self.server.v3.weekly_journal_summary(),
+                    "recent_knowledge": self.server.v3.list_knowledge()[:4],
+                    "workspaces_summary": self.server.v3.list_workspaces()[:4],
                 },
             )
             return

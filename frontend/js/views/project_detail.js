@@ -5,7 +5,7 @@
 
 import { api } from "../api.js";
 import { icon, langColor } from "../icons.js";
-import { navigate, state } from "../state.js";
+import { deterministicColor, navigate, state } from "../state.js";
 import { copyText, escapeHtml, formatCompactDuration, formatRelativeTime, formatShortDate, toast } from "../ui.js";
 
 export async function renderProjectDetail(root, projectId, hooks) {
@@ -38,27 +38,39 @@ export async function renderProjectDetail(root, projectId, hooks) {
   const draw = () => {
     const pendingTasks = tasks.filter((t) => t.status === "pending");
     root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <h1 class="page-title">${escapeHtml(project.name)}</h1>
-            <span class="badge" style="text-transform:capitalize">${escapeHtml((project.status || "active").replace("_", " "))}</span>
-            ${!project.exists
-              ? `<span class="badge badge-error">Missing Directory</span>`
-              : git.is_git
-                ? git.needs_attention
-                  ? `<span class="badge badge-warning">Attention</span>`
-                  : `<span class="badge badge-success">Clean</span>`
-                : `<span class="badge">Local</span>`}
-            ${git.is_git ? `<span class="badge mono">${icon("branch", 11)}${escapeHtml(git.branch || "HEAD")}</span>` : ""}
+      <div class="card" style="margin-bottom:14px;padding:16px 18px;border-top:2px solid ${project.color || deterministicColor(project.name)}">
+        <div class="page-header" style="margin-bottom:12px">
+          <div style="display:flex;align-items:flex-start;gap:12px">
+            <span class="proj-avatar" style="width:38px;height:38px;font-size:16px;background:${project.color || deterministicColor(project.name)}">${escapeHtml(project.name.slice(0, 1).toUpperCase())}</span>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <h1 class="page-title" style="margin:0">${escapeHtml(project.name)}</h1>
+                <span class="badge" style="text-transform:capitalize">${escapeHtml((project.status || "active").replace("_", " "))}</span>
+                ${!project.exists
+                  ? `<span class="badge badge-error">Missing Directory</span>`
+                  : git.is_git
+                    ? git.needs_attention
+                      ? `<span class="badge badge-warning">Attention</span>`
+                      : `<span class="badge badge-success">Clean</span>`
+                    : `<span class="badge">Local</span>`}
+                ${git.is_git ? `<span class="badge mono">${icon("branch", 11)}${escapeHtml(git.branch || "HEAD")}</span>` : ""}
+              </div>
+              <p class="page-subtitle mono" style="font-size:11.5px;margin-top:3px">${escapeHtml(project.path)}</p>
+            </div>
           </div>
-          <p class="page-subtitle mono" style="font-size:12px">${escapeHtml(project.path)}</p>
+          <div class="page-actions">
+            <button class="btn btn-sm" type="button" id="pdExplorerBtn" ${!project.exists ? "disabled" : ""}>${icon("folderOpen", 13)}Explorer</button>
+            <button class="btn btn-sm" type="button" id="pdPsBtn" ${!project.exists ? "disabled" : ""}>${icon("terminal", 13)}PowerShell</button>
+            <button class="btn btn-sm" type="button" id="pdPortBtn" data-nav="/portfolio/${project.id}">${icon("briefcase", 13)}Portfolio</button>
+            <button class="btn btn-sm btn-primary" type="button" data-nav="/ai-handoff/${project.id}">${icon("sparkles", 13)}AI Handoff</button>
+          </div>
         </div>
-        <div class="page-actions">
-          <button class="btn" type="button" id="pdExplorerBtn" ${!project.exists ? "disabled" : ""}>${icon("folderOpen", 14)}Explorer</button>
-          <button class="btn" type="button" id="pdPsBtn" ${!project.exists ? "disabled" : ""}>${icon("terminal", 14)}PowerShell</button>
-          <button class="btn" type="button" id="pdPortBtn" data-nav="/portfolio/${project.id}">${icon("briefcase", 14)}Portfolio</button>
-          <button class="btn btn-primary" type="button" data-nav="/ai-handoff/${project.id}">${icon("sparkles", 14)}AI Handoff</button>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding-top:10px;border-top:1px solid var(--border-subtle)">
+          <div><div class="muted" style="font-size:10.5px">Pending Tasks</div><strong style="font-size:15px">${pendingTasks.length}</strong></div>
+          <div><div class="muted" style="font-size:10.5px">Milestones</div><strong style="font-size:15px">${milestones.length}</strong></div>
+          <div><div class="muted" style="font-size:10.5px">Commands</div><strong style="font-size:15px">${commands.length}</strong></div>
+          <div><div class="muted" style="font-size:10.5px">Focus Tracked</div><strong class="mono" style="font-size:14px">${formatCompactDuration(project.focus_seconds || 0)}</strong></div>
+          <div><div class="muted" style="font-size:10.5px">Stack</div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">${(project.languages || []).slice(0, 3).map((l) => `<span class="badge" style="height:18px;font-size:10px"><span class="lang-dot" style="background:${langColor(l)}"></span>${escapeHtml(l)}</span>`).join("") || `<span class="muted" style="font-size:11px">—</span>`}</div></div>
         </div>
       </div>
 

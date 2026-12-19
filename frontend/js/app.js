@@ -92,7 +92,7 @@ function renderSidebar() {
   nav.innerHTML = NAV_GROUPS.map((g) => {
     const isCollapsed = collapsedGroups.has(g.label);
     return `
-      <button type="button" class="nav-section-label ${isCollapsed ? "collapsed" : ""}" data-navgroup="${escapeHtml(g.label)}" aria-expanded="${!isCollapsed}">
+      <button type="button" class="nav-section-label ${isCollapsed ? "collapsed" : ""}" data-navgroup="${escapeHtml(g.label)}" aria-expanded="${!isCollapsed}" title="${escapeHtml(g.label)}">
         <span>${escapeHtml(g.label)}</span>
         <span class="nav-group-chevron" aria-hidden="true">▾</span>
       </button>
@@ -103,7 +103,7 @@ function renderSidebar() {
           else if (item.id === "git-activity" && attentionCount > 0) badge = `<span class="nav-badge warn">${attentionCount}</span>`;
           else if (item.id === "notes-tasks" && pendingTasks > 0) badge = `<span class="nav-badge">${pendingTasks}</span>`;
           return `
-            <a href="${item.href}" class="nav-item ${activeId === item.id ? "active" : ""}" title="${escapeHtml(item.label)}">
+            <a href="${item.href}" class="nav-item ${activeId === item.id ? "active" : ""}" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}" ${activeId === item.id ? 'aria-current="page"' : ""}>
               ${icon(item.icon, 16)}
               <span class="nav-label">${escapeHtml(item.label)}</span>
               ${badge}

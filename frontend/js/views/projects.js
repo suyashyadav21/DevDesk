@@ -170,7 +170,7 @@ export async function renderProjects(root, hooks) {
                   : `<span class="badge badge-success">Clean</span>`
                 : `<span class="badge">Local</span>`;
             return `
-              <article class="project-card" data-pid="${p.id}" tabindex="0" role="button" aria-label="Open ${escapeHtml(p.name)}">
+              <article class="project-card" data-pid="${p.id}" tabindex="0" role="button" aria-label="Open ${escapeHtml(p.name)}" style="border-top:2px solid ${p.color || deterministicColor(p.name)}">
                 <div class="project-card-head">
                   <span class="proj-avatar" style="background:${p.color || deterministicColor(p.name)}">${escapeHtml(p.name.slice(0, 1).toUpperCase())}</span>
                   <div style="min-width:0;flex:1">
@@ -186,11 +186,14 @@ export async function renderProjects(root, hooks) {
                   </div>
                 </div>
 
+                ${p.description ? `<div class="secondary truncate" style="font-size:12px">${escapeHtml(p.description)}</div>` : ""}
+
                 <div class="project-tags">
                   ${statusBadge}
+                  <span class="badge" style="text-transform:capitalize">${escapeHtml((p.status || "active").replace("_", " "))}</span>
                   ${git.is_git ? `<span class="badge mono">${icon("branch", 11)}${escapeHtml(git.branch || "HEAD")}</span>` : ""}
-                  ${(p.languages || []).slice(0, 2).map((l) => `<span class="badge"><span class="lang-dot" style="background:${langColor(l)}"></span>${escapeHtml(l)}</span>`).join("")}
-                  ${(p.frameworks || []).slice(0, 1).map((f) => `<span class="badge">${escapeHtml(f)}</span>`).join("")}
+                  ${(p.languages || []).slice(0, 3).map((l) => `<span class="badge"><span class="lang-dot" style="background:${langColor(l)}"></span>${escapeHtml(l)}</span>`).join("")}
+                  ${(p.frameworks || []).slice(0, 1).map((f) => `<span class="badge badge-accent">${escapeHtml(f)}</span>`).join("")}
                 </div>
 
                 <div class="project-commit" title="${escapeHtml(git.latest_commit?.subject || "")}">
@@ -202,8 +205,12 @@ export async function renderProjects(root, hooks) {
                 </div>
 
                 <div class="project-card-foot">
-                  <span>${p.pending_tasks || 0} pending task${p.pending_tasks === 1 ? "" : "s"}</span>
-                  <span>${git.latest_commit ? escapeHtml(formatRelativeTime(git.latest_commit.date)) : ""}</span>
+                  <span>${p.pending_tasks || 0} task${p.pending_tasks === 1 ? "" : "s"}${p.milestone_count ? ` · ${p.milestone_count} ms` : ""}${git.latest_commit ? ` · ${escapeHtml(formatRelativeTime(git.latest_commit.date))}` : ""}</span>
+                  <div style="display:flex;gap:2px">
+                    <button class="fav-btn" style="width:24px;height:24px" type="button" data-qact="explorer" data-qpid="${p.id}" title="Open in File Explorer" ${!p.exists ? "disabled" : ""}>${icon("folderOpen", 13)}</button>
+                    <button class="fav-btn" style="width:24px;height:24px" type="button" data-qact="powershell" data-qpid="${p.id}" title="Open PowerShell" ${!p.exists ? "disabled" : ""}>${icon("terminal", 13)}</button>
+                    <button class="fav-btn" style="width:24px;height:24px" type="button" data-qact="handoff" data-qpid="${p.id}" title="AI Handoff">${icon("sparkles", 13)}</button>
+                  </div>
                 </div>
               </article>
             `;
@@ -212,9 +219,21 @@ export async function renderProjects(root, hooks) {
       `;
     }
 
+    listWrap.querySelectorAll("[data-qact]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const pid = Number(btn.getAttribute("data-qpid"));
+        const p = state.projects.find((x) => x.id === pid);
+        if (!p) return;
+        const act = btn.getAttribute("data-qact");
+        if (act === "handoff") navigate(`/ai-handoff/${p.id}`);
+        else runProjectAction(p, act);
+      });
+    });
+
     listWrap.querySelectorAll("[data-pid]").forEach((el) => {
       el.addEventListener("click", (e) => {
-        if (e.target.closest("[data-fav]") || e.target.closest("[data-menu]")) return;
+        if (e.target.closest("[data-fav]") || e.target.closest("[data-menu]") || e.target.closest("[data-qact]")) return;
         navigate(`/project/${el.getAttribute("data-pid")}`);
       });
       el.addEventListener("keydown", (e) => {

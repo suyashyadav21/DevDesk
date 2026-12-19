@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.2.1 — 2026-12-20
+
+### Structural Redesign
+- **Overview Command Center** (`frontend/js/views/overview.js`): Rebuilt as a 3-tier compact bento layout (command header, 5-up metric strip, asymmetric Continue Working + Attention + Commit chart + Tasks/Milestones + AI Workflows/Quotas/Reset countdowns + Recent Commits + Knowledge & Quick Workspace Launcher). Added `recent_knowledge` and `workspaces_summary` to `/api/dashboard`.
+- **Application Shell & Navigation** (`frontend/js/app.js`, `frontend/index.html`, `frontend/styles/layout.css`): Refined active nav indicator with subtle bordered accent pill, added version pill (`3.2`), enhanced `aria-label` / `aria-current="page"` / `title` tooltips across collapsed icon-rail mode.
+- **Projects & Project Detail** (`frontend/js/views/projects.js`, `frontend/js/views/project_detail.js`): Added deterministic top color accent stripe, description excerpt, status pill, milestone count, and inline quick-action buttons (`Explorer`, `PowerShell`, `AI Handoff`) on project cards. Upgraded Project Detail with a structured avatar header card and 5-item quick-stats strip.
+- **Portable Distribution**: Rebuilt `dist/DevDesk-v3.2.1-portable.zip`.
+
 ## v3.2.0 — 2026-12-20
 
 ### Design & UX Overhaul

@@ -342,7 +342,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.2.0")
+        self.assertEqual(health["version"], "3.2.1")
         self.assertEqual(health["schema_version"], 3)
 
         # Add project

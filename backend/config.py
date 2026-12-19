@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "DevDesk"
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.2.1"
 SCHEMA_VERSION = 3
 HOST = "127.0.0.1"
 DEFAULT_PORT = 4173

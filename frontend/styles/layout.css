@@ -152,6 +152,7 @@
 .nav-item.active {
   background: var(--accent-soft);
   color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 
 .nav-item.active svg {
@@ -163,11 +164,22 @@
   content: "";
   position: absolute;
   left: -8px;
-  top: 7px;
-  bottom: 7px;
+  top: 6px;
+  bottom: 6px;
   width: 3px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 0 3px 3px 0;
   background: var(--accent);
+}
+
+.nav-version-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: var(--r-pill);
+  margin-left: 6px;
 }
 
 .nav-badge {
