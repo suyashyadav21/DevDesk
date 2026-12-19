@@ -146,6 +146,27 @@
   --overlay: rgba(24, 24, 27, 0.35);
 }
 
+/* ── Density Modes ──────────────────────────────────────────────────────── */
+[data-density="compact"] {
+  --sp-4: 12px;
+  --sp-5: 16px;
+  --sp-6: 18px;
+  --topbar-h: 46px;
+  --text-base: 12.5px;
+}
+
+[data-density="compact"] .card {
+  padding: 12px 14px;
+}
+
+[data-density="compact"] .nav-item {
+  height: 30px;
+}
+
+[data-density="compact"] .list-row {
+  padding: 7px 10px;
+}
+
 /* ── Base Reset ─────────────────────────────────────────────────────────── */
 *,
 *::before,

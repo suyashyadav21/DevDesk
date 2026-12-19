@@ -4,7 +4,7 @@
 
 import { api } from "../api.js";
 import { icon, langColor } from "../icons.js";
-import { navigate, state } from "../state.js";
+import { deterministicColor, navigate, state } from "../state.js";
 import {
   confirmDialog,
   copyText,
@@ -172,6 +172,7 @@ export async function renderProjects(root, hooks) {
             return `
               <article class="project-card" data-pid="${p.id}" tabindex="0" role="button" aria-label="Open ${escapeHtml(p.name)}">
                 <div class="project-card-head">
+                  <span class="proj-avatar" style="background:${p.color || deterministicColor(p.name)}">${escapeHtml(p.name.slice(0, 1).toUpperCase())}</span>
                   <div style="min-width:0;flex:1">
                     <h3 class="project-name">
                       ${p.is_pinned ? icon("pin", 12, "muted") : ""}
@@ -297,6 +298,7 @@ export async function renderProjects(root, hooks) {
         <p class="page-subtitle">Discover and manage repositories in <span class="mono">${escapeHtml(state.settings.discovery_dir)}</span></p>
       </div>
       <div class="page-actions">
+        <button class="btn" type="button" id="projRescanStacksBtn" title="Re-detect languages and frameworks">${icon("refresh", 14)}Rescan Stacks</button>
         <button class="btn" type="button" id="projDiscoverBtn">${icon("search", 14)}Discover</button>
         <button class="btn btn-primary" type="button" id="projAddBtn">${icon("plus", 14)}Add Project</button>
       </div>
@@ -337,6 +339,16 @@ export async function renderProjects(root, hooks) {
     <div id="projectsListWrap"></div>
   `;
 
+  root.querySelector("#projRescanStacksBtn").addEventListener("click", async () => {
+    try {
+      const res = await api.post("/api/projects/rescan-stacks", {});
+      state.projects = res.projects || state.projects;
+      toast(`Rescanned stacks for ${res.updated} project(s)`, "success");
+      renderProjects(root, hooks);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
   root.querySelector("#projDiscoverBtn").addEventListener("click", () => hooks.discoverProjects?.());
   root.querySelector("#projAddBtn").addEventListener("click", () => hooks.openAddProjectModal?.());
 

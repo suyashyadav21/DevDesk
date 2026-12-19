@@ -88,6 +88,10 @@
 }
 
 .nav-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -95,6 +99,27 @@
   color: var(--text-muted);
   padding: var(--sp-3) var(--sp-2) var(--sp-1);
   white-space: nowrap;
+  cursor: pointer;
+  border-radius: var(--r-xs);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.nav-section-label:hover {
+  color: var(--text-secondary);
+}
+
+.nav-group-items.collapsed {
+  display: none;
+}
+
+.nav-group-chevron {
+  font-size: 9px;
+  opacity: 0.7;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.nav-section-label.collapsed .nav-group-chevron {
+  transform: rotate(-90deg);
 }
 
 .nav-item {

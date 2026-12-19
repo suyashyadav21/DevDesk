@@ -1,41 +1,50 @@
-# DevDesk v2.0.0 — Build Report
+# DevDesk v2.1.0 — Build Report
 
 **Date:** 2026-12-20  
-**Version:** 2.0.0 (SQLite schema v2)  
-**Environment:** Windows 11, Python 3.12.10, Git 2.56.0.windows.3  
+**Version:** 2.1.0 (SQLite schema v2)  
+**Baseline:** `430a10b` (tag `v2.0.0`, branch `main`)  
 **Workspace:** `C:\Projects\DevDesk`
 
-## Before & After Summary
-- **v1.0.0**: Core project discovery, read-only Git dashboard, copy-only Command Vault, basic Notes & Tasks, simple AI Context Generator, `Ctrl+K` palette, themes & accents.
-- **v2.0.0**: Upgraded into a unified local developer operating center with versioned SQLite migrations, Project Intelligence & Milestones, Git 90-day heatmap & branch intelligence, full AI Agent Handoff Center (with compression modes, templates, history, and manual agent report import), timestamp-based Focus Mode, Universal Workspace Search, read-only Storage Intelligence, lightweight Windows System Monitor, Portfolio Studio, Analytics, and SQLite/JSON Backup & Restore.
+## Bugs Discovered & Fixed
+1. **Missing language badges on DevDesk itself**: `backend/discovery.py` previously only inspected root-level manifest files (`pyproject.toml`, `package.json`). Upgraded `detect_stack()` to perform a bounded 2-level scan of source directories (skipping `.git`, `node_modules`, `.venv`, `build`, `dist`, `target`, `data`), accurately detecting `['Python', 'JavaScript', 'HTML/CSS']` on DevDesk itself. Added a `Rescan Stacks` button on Projects (`/api/projects/rescan-stacks`).
+2. **`DevDesk RAM: —` in System Monitor**: `backend/sysmon.py` called `GetProcessMemoryInfo` without explicit 64-bit `ctypes` `argtypes`/`restype`, truncating the `HANDLE`. Fixed with `wintypes.HANDLE` and `K32GetProcessMemoryInfo`, plus added DevDesk CPU%, GPU temperature (`temperature.gpu`), and hardware info. Now reports real process memory (`31.9 MB` measured).
+3. **Commit chart ending on Dec 19 despite a Dec 20 commit**: `backend/server.py` bucketed commits using UTC (`datetime.now(timezone.utc).date()`). Added `_commit_local_date()` using local timezone dates so commits made at e.g. `02:15 IST` Dec 20 appear on Dec 20.
 
-## Completed Milestones
-- **Priority 0**: Consistent SQLite backup (`data/backups/devdesk-pre-v2-backup.db`, 49,152 bytes) preserving 7 settings, 6 projects, 0 tasks, 8 commands. Baseline 9/9 tests passed.
-- **Milestone A — UI/UX & Shell**: Grouped sidebar (`Workspace`, `Intelligence`, `System`), Quick-Create menu, Notification Center popover, live Focus session pill, customizable Overview bento dashboard widgets.
-- **Milestone B — Project Intelligence & Milestones**: Extended metadata (status, priority, tags), transparent detection of build systems / package managers / README / LICENSE / tests / AGENTS.md, structured AI project memory, and task-linked milestones with calculated progress.
-- **Milestone C — Git Intelligence**: 90-day local commit heatmap, local branch listing, inactivity duration, status filters (strictly read-only).
-- **Milestone D — AI Agent Handoff Center**: Configurable profiles (Google Antigravity, Hermes Agent, ChatGPT, Generic), 11 handoff types, deterministic compression modes (`concise`, `standard`, `detailed`, `custom`), saved templates, history, and manual agent report import.
-- **Milestone E — Productivity & Focus Mode**: Explicit timestamp-based sessions (Stopwatch, Focus, Break), pause/resume/finish, history, daily/weekly/per-project totals, plus task due dates, overdue flags, and milestone links.
-- **Milestone F — Universal Search & Notes**: `Ctrl+K` queries `/api/search` across projects, notes, tasks, commands, milestones, and handoffs; safe XSS-proof Markdown renderer added.
-- **Milestone G — Developer Storage Intelligence**: Bounded background artifact scanner (`node_modules`, `.venv`, `target`, `build`, `dist`, etc.) skipping symlinks/junctions/reparse points, no double-counting, progress & cancellation, read-only.
-- **Milestone H — Lightweight System Monitor**: Real CPU, RAM, disk, battery, uptime, DevDesk RAM via stdlib `ctypes` + optional bounded `nvidia-smi`. Stops polling when view is inactive.
-- **Milestone I — Portfolio Studio**: Transparent readiness checklist + 6 deterministic copy/export templates from verified user inputs.
-- **Milestone J — Analytics & Reporting**: Real local breakdowns for status, languages, 30-day commit trends, tasks, focus time, and milestones.
-- **Backup & Restore**: Online SQLite backup, bounded retention, versioned JSON export, validated import preview, explicit confirmation, and automatic pre-restore SQLite backup.
+## Completed v2.1.0 Improvements
+- **Design System & Shell**: Comfortable / Compact density mode (`[data-density="compact"]`), collapsible sidebar groups (persisted), keyboard shortcuts modal (`?` / `Ctrl+/`), `Alt+1..4` quick navigation, deterministic colored project avatars.
+- **Overview Dashboard**: Local calendar date heading, 7d / 14d / 30d commit range toggle, recent AI handoffs widget, upcoming milestones widget, widget order support, lightweight cached system summary (no blocking `nvidia-smi`).
+- **Projects**: Colored avatars, `Rescan Stacks` button.
+- **AI Handoff Center**: Resizable split-pane layout, editable raw prompt editor, safely rendered Markdown preview toggle, fullscreen editor mode, local draft persistence, searchable history, and conservative local heuristic warnings for likely credentials (`detect_likely_secrets()`).
+- **Focus Mode**: Animated SVG circular countdown ring, 15/25/50/90m presets, distraction-free fullscreen mode, optional Web Audio chime, cancel control.
+- **System Monitor**: SVG sparkline charts for CPU/RAM/GPU, GPU temperature badge, configurable sampling interval (`2s`/`3s`/`5s`/`10s`), hardware & power summary.
+- **Portfolio Studio**: Transparent readiness percentage badge and progress bar.
+- **Desktop Launch Mode**: Optional `--app` flag (`python -m backend --app`) to launch in standalone Edge/Chrome app window with fallback.
 
-## Deferred / Noted Items
-- **Visual browser review**: Not executed in this session (no screenshots captured).
-- **Local Git checkpoint commit**: `git commit` inside the sandbox failed with `Permission denied` on `.git/index.lock`; no sandbox bypass was attempted.
-- **SQLite FTS5**: Verified available in Python 3.12 SQLite; universal search currently uses fast parameterized `LIKE` queries across the 6 tables for maximum portability and simplicity.
-- **Kanban task view**: Deferred in favor of the polished filterable checklist with due dates, overdue badges, and milestone progress bars.
+## Database Preservation & Backup
+- Pre-v2.1 consistent SQLite backup created at `data/backups/devdesk-pre-v2.1-backup.db` (122,880 bytes, schema v2).
+- Schema remained v2 (no destructive changes); all existing data preserved intact.
 
-## Verification Results
-- **Automated `unittest` Suite**: **13/13 passed (7.864s)** — including migrating a copy of the real `data/backups/devdesk-pre-v2-backup.db` with zero row loss and idempotent re-runs.
-- **Live Server Smoke Test**: HTTP 200 verified on `/`, `/api/health`, `/api/bootstrap`, `/api/dashboard`, `/api/git-activity`, `/api/handoffs`, `/api/sessions`, `/api/storage`, `/api/system`, `/api/analytics`, `/api/backups`, and all 6 new JS view modules bound to `127.0.0.1:4198`.
+## Test & Verification Results
+- **Automated `unittest` Suite**: **15/15 passed (7.969s)** — includes regression tests for nested stack detection, 64-bit Windows process RAM, secret-warning heuristic, and local timezone date bucketing.
+- **Live Timed Smoke Test** (`127.0.0.1:4196`): All 15 tested routes/modules returned **HTTP 200**.
+  - `/api/health`: 26.7ms (`version: 2.1.0`, `schema_version: 2`)
+  - `/api/git-activity`: 21.3ms (cached)
+  - `/api/handoffs`: 36.3ms
+  - `/api/sessions`: 30.3ms
+  - `/api/dashboard?days=14`: 422.0ms
+  - `/api/analytics`: 89.1ms
+  - `/api/backups`: 47.7ms
+  - `/api/bootstrap`: 1811.5ms (cold Git discovery cache warm-up)
+  - `/api/system`: 1773.5ms (includes live `nvidia-smi` call)
+  - Measured `DevDesk RAM`: **31.9 MB**, `GPU Temp`: **46.0°C**.
+- **Visual Browser Review**: Not executed in this session (no screenshots captured).
 
 ## Launch Instructions
-Double-click `C:\Projects\DevDesk\run.bat` or run:
 ```powershell
 cd C:\Projects\DevDesk
 .\run.bat
+```
+Optional standalone desktop app window:
+```powershell
+python -m backend --app
 ```

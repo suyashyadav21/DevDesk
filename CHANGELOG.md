@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.1.0 — 2026-12-20
+
+### Fixed
+- **Language detection for nested repos**: `detect_stack()` now performs a bounded 2-level scan of source directories (skipping `.git`, `node_modules`, `.venv`, `build`, `dist`, `data`), accurately detecting Python, JavaScript, and HTML/CSS for projects like DevDesk itself.
+- **`DevDesk RAM: —` in System Monitor**: Fixed 64-bit Windows `HANDLE` truncation by setting explicit `wintypes.HANDLE` `argtypes`/`restype` and preferring `K32GetProcessMemoryInfo`. Added DevDesk CPU% and GPU temperature.
+- **Commit chart timezone date boundary**: Switched dashboard, Git heatmap, and analytics day bucketing from UTC (`timezone.utc`) to local calendar dates so commits made after midnight local time (e.g., `02:15 IST` Dec 20) appear on Dec 20 instead of Dec 19.
+
+### Added
+- **Design System & Shell**: Comfortable / Compact density mode (`[data-density="compact"]`), collapsible sidebar navigation groups, keyboard shortcuts reference modal (`?` / `Ctrl+/`), `Alt+1..4` quick navigation, and deterministic colored project avatars.
+- **Overview Dashboard**: Local calendar date heading, 7d / 14d / 30d commit range toggle, recent AI handoffs widget, upcoming milestones widget, widget ordering support, and lightweight cached system overview.
+- **Projects**: `Rescan Stacks` button to refresh detected languages/frameworks on existing entries.
+- **AI Handoff Center**: Resizable split-pane layout, editable raw prompt editor, safely rendered Markdown preview toggle, fullscreen editor mode, local draft persistence, searchable handoff history, and conservative local heuristic warnings for likely credentials.
+- **Focus Mode**: Animated SVG circular countdown ring, 15/25/50/90m presets, distraction-free fullscreen mode, optional Web Audio completion chime, and cancel control.
+- **System Monitor**: SVG sparkline charts for CPU/RAM/GPU, GPU temperature badge, configurable sampling interval (`2s`/`3s`/`5s`/`10s`), and hardware summary card.
+- **Portfolio Studio**: Transparent readiness checklist count and progress bar percentage.
+- **Desktop Launch Mode**: Optional `--app` flag in `python -m backend --app` to launch in a standalone Edge/Chrome app window with automatic fallback.
+
 ## v2.0.0 — 2026-12-20
 
 ### Added

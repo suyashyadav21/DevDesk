@@ -54,6 +54,8 @@ const NAV_GROUPS = [
 let refreshTimer = null;
 let focusPillTimer = null;
 
+const collapsedGroups = new Set(JSON.parse(localStorage.getItem("devdesk_collapsed_nav") || "[]"));
+
 function renderSidebar() {
   const nav = document.getElementById("sidebarNav");
   if (!nav) return;
@@ -61,22 +63,60 @@ function renderSidebar() {
   const attentionCount = state.projects.filter((p) => p.git?.needs_attention).length;
   const pendingTasks = state.tasks.filter((t) => t.status === "pending").length;
 
-  nav.innerHTML = NAV_GROUPS.map((g) => `
-    <div class="nav-section-label">${escapeHtml(g.label)}</div>
-    ${g.items.map((item) => {
-      let badge = "";
-      if (item.id === "projects" && state.projects.length) badge = `<span class="nav-badge">${state.projects.length}</span>`;
-      else if (item.id === "git-activity" && attentionCount > 0) badge = `<span class="nav-badge warn">${attentionCount}</span>`;
-      else if (item.id === "notes-tasks" && pendingTasks > 0) badge = `<span class="nav-badge">${pendingTasks}</span>`;
-      return `
-        <a href="${item.href}" class="nav-item ${activeId === item.id ? "active" : ""}" title="${escapeHtml(item.label)}">
-          ${icon(item.icon, 16)}
-          <span class="nav-label">${escapeHtml(item.label)}</span>
-          ${badge}
-        </a>
-      `;
-    }).join("")}
-  `).join("");
+  nav.innerHTML = NAV_GROUPS.map((g) => {
+    const isCollapsed = collapsedGroups.has(g.label);
+    return `
+      <button type="button" class="nav-section-label ${isCollapsed ? "collapsed" : ""}" data-navgroup="${escapeHtml(g.label)}" aria-expanded="${!isCollapsed}">
+        <span>${escapeHtml(g.label)}</span>
+        <span class="nav-group-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="nav-group-items ${isCollapsed ? "collapsed" : ""}">
+        ${g.items.map((item) => {
+          let badge = "";
+          if (item.id === "projects" && state.projects.length) badge = `<span class="nav-badge">${state.projects.length}</span>`;
+          else if (item.id === "git-activity" && attentionCount > 0) badge = `<span class="nav-badge warn">${attentionCount}</span>`;
+          else if (item.id === "notes-tasks" && pendingTasks > 0) badge = `<span class="nav-badge">${pendingTasks}</span>`;
+          return `
+            <a href="${item.href}" class="nav-item ${activeId === item.id ? "active" : ""}" title="${escapeHtml(item.label)}">
+              ${icon(item.icon, 16)}
+              <span class="nav-label">${escapeHtml(item.label)}</span>
+              ${badge}
+            </a>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }).join("");
+
+  nav.querySelectorAll("[data-navgroup]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lbl = btn.getAttribute("data-navgroup");
+      if (collapsedGroups.has(lbl)) collapsedGroups.delete(lbl);
+      else collapsedGroups.add(lbl);
+      localStorage.setItem("devdesk_collapsed_nav", JSON.stringify(Array.from(collapsedGroups)));
+      renderSidebar();
+    });
+  });
+}
+
+function openShortcutsModal() {
+  openModal({
+    title: "Keyboard Shortcuts",
+    bodyHtml: `
+      <div class="shortcuts-grid">
+        <span>Open universal search / command palette</span><span class="kbd">Ctrl+K</span>
+        <span>Open keyboard shortcuts guide</span><span class="kbd">Ctrl+/ or ?</span>
+        <span>Close active modal or palette</span><span class="kbd">Esc</span>
+        <span>Navigate palette items</span><span class="kbd">↑ / ↓</span>
+        <span>Select highlighted item</span><span class="kbd">Enter</span>
+        <span>Quickly jump to Overview</span><span class="kbd">Alt+1</span>
+        <span>Quickly jump to Projects</span><span class="kbd">Alt+2</span>
+        <span>Quickly jump to AI Handoff</span><span class="kbd">Alt+3</span>
+        <span>Quickly jump to Focus Mode</span><span class="kbd">Alt+4</span>
+      </div>
+    `,
+    footerHtml: `<button class="btn btn-primary" type="button" data-modal-close>Done</button>`,
+  });
 }
 
 function setBreadcrumbs(items) {
@@ -317,10 +357,21 @@ async function bootstrap() {
   document.getElementById("refreshAllBtn").addEventListener("click", () => refreshAll(false));
   document.getElementById("themeCycleBtn").addEventListener("click", cycleTheme);
   document.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    const inInput = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       openPalette(hooks);
-    }
+    } else if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+      e.preventDefault();
+      openShortcutsModal();
+    } else if (!inInput && e.key === "?") {
+      e.preventDefault();
+      openShortcutsModal();
+    } else if (e.altKey && e.key === "1") { e.preventDefault(); navigate("/overview"); }
+    else if (e.altKey && e.key === "2") { e.preventDefault(); navigate("/projects"); }
+    else if (e.altKey && e.key === "3") { e.preventDefault(); navigate("/ai-handoff"); }
+    else if (e.altKey && e.key === "4") { e.preventDefault(); navigate("/focus"); }
   });
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {

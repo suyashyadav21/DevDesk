@@ -123,30 +123,80 @@ def detect_stack(project_dir: Path) -> tuple[list[str], list[str]]:
     if "cmakelists.txt" in entries or any(k.endswith(".cpp") for k in entries):
         add_lang("C++")
 
-    # Fallback check for common top-level source files
-    if not languages:
-        exts = {p.suffix.lower() for p in entries.values() if p.is_file()}
-        ext_map = {
-            ".py": "Python",
-            ".js": "JavaScript",
-            ".ts": "TypeScript",
-            ".rs": "Rust",
-            ".go": "Go",
-            ".dart": "Dart",
-            ".java": "Java",
-            ".kt": "Kotlin",
-            ".cs": "C#",
-            ".html": "HTML/CSS",
-            ".css": "HTML/CSS",
-        }
-        for ext, label in ext_map.items():
-            if ext in exts:
-                add_lang(label)
+    # Fallback & supplemental bounded scan of top-level + 1-level source directories
+    # Ensures projects without root manifests (e.g. stdlib Python + vanilla JS/CSS apps like DevDesk)
+    # still get accurate language badges without scanning large dependency folders.
+    skip_dirs = {
+        ".git", "node_modules", ".venv", "venv", "__pycache__", "build", "dist",
+        "target", ".next", ".dart_tool", ".gradle", ".idea", ".vscode", "data",
+    }
+    ext_map = {
+        ".py": "Python",
+        ".js": "JavaScript",
+        ".mjs": "JavaScript",
+        ".jsx": "JavaScript",
+        ".ts": "TypeScript",
+        ".tsx": "TypeScript",
+        ".rs": "Rust",
+        ".go": "Go",
+        ".dart": "Dart",
+        ".java": "Java",
+        ".kt": "Kotlin",
+        ".cs": "C#",
+        ".cpp": "C++",
+        ".c": "C",
+        ".html": "HTML/CSS",
+        ".css": "HTML/CSS",
+        ".bat": "Batch",
+        ".ps1": "PowerShell",
+    }
+    counts: dict[str, int] = {}
+    scanned = 0
+    max_scan = 180
+    dirs_to_check = [project_dir]
+    for p in entries.values():
+        if p.is_dir() and p.name.lower() not in skip_dirs:
+            dirs_to_check.append(p)
 
-    # Detect DevDesk-like pure web apps (frontend/ or index.html)
-    if "frontend" in entries and "backend" in entries and "Python" in languages and "HTML/CSS" not in languages:
-        add_lang("HTML/CSS")
-        add_lang("JavaScript")
+    for d in dirs_to_check:
+        if scanned >= max_scan:
+            break
+        try:
+            for item in d.iterdir():
+                if scanned >= max_scan:
+                    break
+                if item.is_file():
+                    scanned += 1
+                    lang = ext_map.get(item.suffix.lower())
+                    if lang:
+                        counts[lang] = counts.get(lang, 0) + 1
+                elif item.is_dir() and d != project_dir and item.name.lower() not in skip_dirs:
+                    # Check 2nd-level (e.g. frontend/js, frontend/styles)
+                    try:
+                        for sub in item.iterdir():
+                            if scanned >= max_scan:
+                                break
+                            if sub.is_file():
+                                scanned += 1
+                                lang = ext_map.get(sub.suffix.lower())
+                                if lang:
+                                    counts[lang] = counts.get(lang, 0) + 1
+                    except OSError:
+                        pass
+        except OSError:
+            continue
+
+    # Rank detected languages by file count (excluding Batch/PowerShell unless dominant)
+    primary_candidates = sorted(
+        [(k, v) for k, v in counts.items() if k not in ("Batch", "PowerShell")],
+        key=lambda kv: kv[1],
+        reverse=True,
+    )
+    for lang, _ in primary_candidates:
+        add_lang(lang)
+    if not languages:
+        for lang, _ in sorted(counts.items(), key=lambda kv: kv[1], reverse=True):
+            add_lang(lang)
 
     return languages[:5], frameworks[:5]
 

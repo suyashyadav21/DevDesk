@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "DevDesk"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 SCHEMA_VERSION = 2
 HOST = "127.0.0.1"
 DEFAULT_PORT = 4173
@@ -19,13 +19,27 @@ DEFAULT_DATA_DIR = BASE_DIR / "data"
 DEFAULT_DB_PATH = Path(os.environ.get("DEVDESK_DB_PATH", str(DEFAULT_DATA_DIR / "devdesk.db")))
 DEFAULT_BACKUP_DIR = DEFAULT_DATA_DIR / "backups"
 
+DEFAULT_DASHBOARD_WIDGET_ORDER = [
+    "commit_heatmap",
+    "pinned",
+    "recent_projects",
+    "attention",
+    "git_activity",
+    "pending_tasks",
+    "recent_handoffs",
+    "storage_summary",
+    "system_health",
+]
+
 DEFAULT_DASHBOARD_WIDGETS = {
     "resume": True,
     "commit_heatmap": True,
+    "pinned": True,
     "recent_projects": True,
     "attention": True,
     "git_activity": True,
     "pending_tasks": True,
+    "recent_handoffs": True,
     "focus_summary": True,
     "system_health": True,
     "storage_summary": True,
@@ -38,12 +52,16 @@ DEFAULT_SETTINGS = {
     "theme": "dark",
     "accent": "indigo",
     "custom_accent": "#818CF8",
+    "density": "comfortable",
     "refresh_interval_sec": 60,
+    "sysmon_interval_sec": 3,
     "sidebar_collapsed": False,
     "focus_duration_min": 25,
     "break_duration_min": 5,
+    "focus_sound": True,
     "backup_retention_count": 10,
     "dashboard_widgets": DEFAULT_DASHBOARD_WIDGETS,
+    "dashboard_widget_order": DEFAULT_DASHBOARD_WIDGET_ORDER,
 }
 
 VALID_THEMES = {"dark", "oled", "light", "system"}

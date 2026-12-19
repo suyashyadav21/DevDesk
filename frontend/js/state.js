@@ -13,19 +13,23 @@ export const ACCENT_PRESETS = [
 ];
 
 export const state = {
-  app: { name: "DevDesk", version: "2.0.0", schema_version: 2 },
+  app: { name: "DevDesk", version: "2.1.0", schema_version: 2 },
   settings: {
     display_name: "Suyash",
     discovery_dir: "C:\\Projects",
     theme: "dark",
     accent: "indigo",
     custom_accent: "#818CF8",
+    density: "comfortable",
     refresh_interval_sec: 60,
+    sysmon_interval_sec: 3,
     sidebar_collapsed: false,
     focus_duration_min: 25,
     break_duration_min: 5,
+    focus_sound: true,
     backup_retention_count: 10,
     dashboard_widgets: {},
+    dashboard_widget_order: [],
   },
   projects: [],
   tasks: [],
@@ -90,12 +94,21 @@ export function resolveAccentHex(settings = state.settings) {
 export function applyAppearance(settings = state.settings) {
   const effectiveTheme = resolveEffectiveTheme(settings.theme);
   document.documentElement.setAttribute("data-theme", effectiveTheme);
+  document.documentElement.setAttribute("data-density", settings.density === "compact" ? "compact" : "comfortable");
   const accentHex = resolveAccentHex(settings);
   const root = document.documentElement.style;
   root.setProperty("--accent", accentHex);
   root.setProperty("--accent-fg", getAccessibleForeground(accentHex));
   const shell = document.getElementById("app");
   if (shell) shell.classList.toggle("sidebar-collapsed", Boolean(settings.sidebar_collapsed));
+}
+
+export function deterministicColor(name) {
+  const palette = ["#6366F1", "#8B5CF6", "#0EA5E9", "#10B981", "#F43F5E", "#F59E0B", "#14B8A6", "#EC4899"];
+  let hash = 0;
+  const s = String(name || "P");
+  for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+  return palette[Math.abs(hash) % palette.length];
 }
 
 export function parseHash() {

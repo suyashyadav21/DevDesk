@@ -16,14 +16,16 @@ const THEMES = [
 
 const WIDGET_LABELS = {
   resume: "Resume last project",
-  commit_heatmap: "14-day commit bars",
-  recent_projects: "Recently accessed projects",
+  commit_heatmap: "Local commit activity chart",
+  pinned: "Pinned projects",
+  recent_projects: "Continue working list",
   attention: "Projects requiring attention",
-  git_activity: "Recent Git activity",
-  pending_tasks: "Pending tasks preview",
+  git_activity: "Recent workspace activity",
+  pending_tasks: "Tasks & milestones preview",
+  recent_handoffs: "Recent AI handoffs",
   focus_summary: "Focus today / 7d KPI",
   storage_summary: "Storage summary card",
-  system_health: "System monitor card",
+  system_health: "System overview card",
   ai_handoff: "AI Handoff shortcut",
 };
 
@@ -74,6 +76,13 @@ export async function renderSettings(root, hooks) {
               <input id="customAccentInput" type="color" value="${escapeHtml(s.custom_accent || "#818CF8")}" style="width:16px;height:16px;border:none;background:none;padding:0;cursor:pointer" />
               <span>Custom</span>
             </label>
+          </div>
+        </div>
+        <div class="field" style="margin-top:14px">
+          <div class="field-label">Interface Density</div>
+          <div class="segmented">
+            <button type="button" class="seg-btn ${s.density !== "compact" ? "active" : ""}" data-density-pick="comfortable">Comfortable</button>
+            <button type="button" class="seg-btn ${s.density === "compact" ? "active" : ""}" data-density-pick="compact">Compact</button>
           </div>
         </div>
       </div>
@@ -137,6 +146,7 @@ export async function renderSettings(root, hooks) {
     </div>
   `;
 
+  root.querySelectorAll("[data-density-pick]").forEach((btn) => btn.addEventListener("click", () => saveSettings({ density: btn.getAttribute("data-density-pick") }, "Density updated")));
   root.querySelectorAll("[data-theme-pick]").forEach((btn) => btn.addEventListener("click", () => saveSettings({ theme: btn.getAttribute("data-theme-pick") }, "Theme updated")));
   root.querySelectorAll("[data-accent-pick]").forEach((btn) => btn.addEventListener("click", () => saveSettings({ accent: btn.getAttribute("data-accent-pick") }, "Accent updated")));
   root.querySelector("#customAccentInput").addEventListener("change", (e) => saveSettings({ accent: "custom", custom_accent: e.target.value }, "Custom accent applied"));

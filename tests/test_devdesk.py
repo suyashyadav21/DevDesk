@@ -156,6 +156,32 @@ class DiscoveryGitAndStorageTests(unittest.TestCase):
         self.assertIn("memory", snap)
         self.assertIn("disk", snap)
         self.assertIn("timestamp", snap)
+        self.assertIn("hardware", snap)
+        # Verify 64-bit Windows process RAM fix returns a real positive byte count
+        if snap["devdesk_memory_bytes"] is not None:
+            self.assertGreater(snap["devdesk_memory_bytes"], 1_000_000)
+
+    def test_devdesk_nested_stack_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "backend").mkdir()
+            (root / "backend" / "server.py").write_text("print(1)", encoding="utf-8")
+            (root / "frontend" / "js").mkdir(parents=True)
+            (root / "frontend" / "js" / "app.js").write_text("console.log(1)", encoding="utf-8")
+            (root / "frontend" / "styles").mkdir(parents=True)
+            (root / "frontend" / "styles" / "tokens.css").write_text("body{}", encoding="utf-8")
+            langs, _ = detect_stack(root)
+            self.assertIn("Python", langs)
+            self.assertIn("JavaScript", langs)
+            self.assertIn("HTML/CSS", langs)
+
+    def test_secret_warning_heuristic_and_local_date(self) -> None:
+        from backend.security import detect_likely_secrets
+        from backend.server import _commit_local_date
+
+        self.assertTrue(detect_likely_secrets("token: ghp_1234567890abcdefghijklmnop"))
+        self.assertEqual(detect_likely_secrets("Normal description of a Python app"), [])
+        self.assertEqual(_commit_local_date("2026-12-20T01:30:00+05:30"), "2026-12-20")
 
 
 class HandoffAndJobsTests(unittest.TestCase):
@@ -260,7 +286,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "2.0.0")
+        self.assertEqual(health["version"], "2.1.0")
         self.assertEqual(health["schema_version"], 2)
 
         # Add project

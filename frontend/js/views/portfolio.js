@@ -44,6 +44,9 @@ export async function renderPortfolio(root, initialProjectId) {
     const intel = data.intelligence;
     const templates = data.templates;
     const checks = intel.checks || {};
+    const checkKeys = Object.keys(CHECK_LABELS);
+    const presentCount = checkKeys.filter((k) => checks[k]).length;
+    const readinessPct = Math.round((presentCount / checkKeys.length) * 100);
 
     root.innerHTML = `
       <div class="page-header">
@@ -58,7 +61,8 @@ export async function renderPortfolio(root, initialProjectId) {
 
       <div class="bento-grid">
         <div class="card span-5">
-          <div class="card-header"><h2 class="card-title">${icon("check", 15)}Readiness Checklist</h2></div>
+          <div class="card-header"><h2 class="card-title">${icon("check", 15)}Readiness Checklist</h2><span class="badge ${readinessPct >= 80 ? "badge-success" : "badge-accent"}">${presentCount}/${checkKeys.length} (${readinessPct}%)</span></div>
+          <div class="progress-track" style="margin-bottom:10px"><div class="progress-fill ${readinessPct >= 80 ? "success" : ""}" style="width:${readinessPct}%"></div></div>
           <div class="list-stack" style="margin-bottom:10px">
             ${Object.entries(CHECK_LABELS).map(([k, lbl]) => `
               <div class="checklist-item">

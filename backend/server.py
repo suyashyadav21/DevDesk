@@ -26,6 +26,7 @@ from .config import (
     APP_VERSION,
     ASSETS_DIR,
     DEFAULT_BACKUP_DIR,
+    DEFAULT_DASHBOARD_WIDGET_ORDER,
     DEFAULT_DASHBOARD_WIDGETS,
     DEFAULT_DB_PATH,
     FRONTEND_DIR,
@@ -42,6 +43,7 @@ from .intelligence import build_portfolio_templates, inspect_project_intelligenc
 from .jobs import JobManager
 from .security import (
     SecurityError,
+    detect_likely_secrets,
     generate_csrf_token,
     is_allowed_host,
     is_allowed_origin,
@@ -69,6 +71,19 @@ CSP_HEADER = (
     "base-uri 'self'; "
     "form-action 'self'"
 )
+
+
+def _commit_local_date(iso_str: str | None) -> str:
+    """Convert an ISO commit timestamp to the machine's local calendar date (YYYY-MM-DD)."""
+    if not iso_str:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        if dt.tzinfo is not None:
+            return dt.astimezone().date().isoformat()
+        return dt.date().isoformat()
+    except ValueError:
+        return iso_str[:10]
 
 
 class DevDeskServer(ThreadingHTTPServer):
@@ -299,10 +314,14 @@ class DevDeskHandler(BaseHTTPRequestHandler):
 
         if path == "/api/dashboard":
             force = query.get("refresh", ["0"])[0] == "1"
+            range_raw = query.get("days", ["14"])[0]
+            days = int(range_raw) if range_raw.isdigit() else 14
+            days = max(7, min(days, 90))
             settings = db.get_settings()
             projects = self._enrich_projects(db.list_projects(include_archived=False), force_refresh=force)
             tasks = db.list_tasks()
             commands = db.list_commands()
+            milestones = db.list_milestones()
             focus = db.get_focus_totals()
             storage_items = db.list_storage_scans()
 
@@ -315,27 +334,33 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             )[:5] or projects[:5]
 
             activity = []
-            today = datetime.now(timezone.utc).date()
-            day_buckets = {(today - timedelta(days=i)).isoformat(): 0 for i in range(13, -1, -1)}
+            # Use local calendar date so commits made after midnight local time
+            # (e.g. 02:15 IST Dec 20) appear on Dec 20 instead of UTC Dec 19.
+            today = datetime.now().astimezone().date()
+            day_buckets = {(today - timedelta(days=i)).isoformat(): 0 for i in range(days - 1, -1, -1)}
             for p in projects:
                 git = p.get("git") or {}
-                for c in (git.get("recent_commits") or [])[:10]:
+                for c in (git.get("recent_commits") or [])[:25]:
                     activity.append({"project_id": p["id"], "project_name": p["name"], "branch": git.get("branch", ""), **c})
-                    d = (c.get("date") or "")[:10]
+                    d = _commit_local_date(c.get("date"))
                     if d in day_buckets:
                         day_buckets[d] += 1
             activity.sort(key=lambda x: x.get("date", ""), reverse=True)
             commit_series = [{"date": k, "count": v} for k, v in day_buckets.items()]
 
             pending_tasks = [t for t in tasks if t["status"] == "pending"]
+            upcoming_milestones = [m for m in milestones if m.get("status") != "completed"][:4]
             last_opened = recent_projects[0] if recent_projects and recent_projects[0].get("last_opened_at") else None
             total_artifact_bytes = sum(int(i.get("size_bytes") or 0) for i in storage_items)
+            sys_snap = get_system_snapshot("C:\\", include_gpu=False)
 
             self._send_json(
                 HTTPStatus.OK,
                 {
                     "display_name": settings.get("display_name", "Suyash"),
                     "widgets": settings.get("dashboard_widgets", DEFAULT_DASHBOARD_WIDGETS),
+                    "widget_order": settings.get("dashboard_widget_order", DEFAULT_DASHBOARD_WIDGET_ORDER),
+                    "local_date": today.isoformat(),
                     "counts": {
                         "projects": len(projects),
                         "attention": len(attention),
@@ -347,14 +372,23 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     "recent_projects": recent_projects,
                     "attention_projects": attention[:6],
                     "recent_activity": activity[:10],
-                    "commit_series": commit_series if any(b["count"] > 0 for b in commit_series) else [],
+                    "commit_series": commit_series,
+                    "commit_days": days,
                     "pending_tasks_preview": pending_tasks[:6],
+                    "upcoming_milestones": upcoming_milestones,
+                    "recent_handoffs": db.list_handoff_history(limit=4),
                     "focus": focus,
                     "active_session": db.get_active_session(),
                     "storage_summary": {
                         "total_bytes": total_artifact_bytes,
                         "artifact_count": len(storage_items),
                         "last_scanned_at": storage_items[0]["scanned_at"] if storage_items else None,
+                    },
+                    "system_summary": {
+                        "memory": sys_snap.get("memory"),
+                        "disk": sys_snap.get("disk"),
+                        "uptime_sec": sys_snap.get("uptime_sec"),
+                        "devdesk_memory_bytes": sys_snap.get("devdesk_memory_bytes"),
                     },
                 },
             )
@@ -414,7 +448,7 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             days = int(days_raw) if days_raw.isdigit() else 90
             days = max(7, min(days, 365))
             projects = self._enrich_projects(db.list_projects(), force_refresh=force)
-            today = datetime.now(timezone.utc).date()
+            today = datetime.now().astimezone().date()
             heatmap = {(today - timedelta(days=i)).isoformat(): 0 for i in range(min(days, 90) - 1, -1, -1)}
             activity = []
             repos = []
@@ -433,7 +467,7 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                 )
                 for c in (git.get("recent_commits") or [])[:25]:
                     activity.append({"project_id": p["id"], "project_name": p["name"], "branch": git.get("branch", ""), **c})
-                    d = (c.get("date") or "")[:10]
+                    d = _commit_local_date(c.get("date"))
                     if d in heatmap:
                         heatmap[d] += 1
             activity.sort(key=lambda x: x.get("date", ""), reverse=True)
@@ -552,8 +586,11 @@ class DevDeskHandler(BaseHTTPRequestHandler):
 
             by_status: dict[str, int] = {}
             by_lang: dict[str, int] = {}
-            today = datetime.now(timezone.utc).date()
-            commit_trend = {(today - timedelta(days=i)).isoformat(): 0 for i in range(29, -1, -1)}
+            today = datetime.now().astimezone().date()
+            range_raw = query.get("days", ["30"])[0]
+            trend_days = int(range_raw) if range_raw.isdigit() else 30
+            trend_days = max(7, min(trend_days, 90))
+            commit_trend = {(today - timedelta(days=i)).isoformat(): 0 for i in range(trend_days - 1, -1, -1)}
 
             for p in projects:
                 st = p.get("status") or "active"
@@ -561,14 +598,14 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                 for l in p.get("languages") or []:
                     by_lang[l] = by_lang.get(l, 0) + 1
                 for c in (p.get("git", {}).get("recent_commits") or []):
-                    d = (c.get("date") or "")[:10]
+                    d = _commit_local_date(c.get("date"))
                     if d in commit_trend:
                         commit_trend[d] += 1
 
             completed_by_day: dict[str, int] = {(today - timedelta(days=i)).isoformat(): 0 for i in range(13, -1, -1)}
             for t in tasks:
                 if t.get("completed_at"):
-                    d = t["completed_at"][:10]
+                    d = _commit_local_date(t["completed_at"])
                     if d in completed_by_day:
                         completed_by_day[d] += 1
 
@@ -793,7 +830,17 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                         "approx_tokens": res["approx_tokens"],
                     }
                 )
-            self._send_json(HTTPStatus.OK, {**res, "history_item": saved})
+            secret_warnings = detect_likely_secrets(
+                "\n".join(
+                    [
+                        str(body.get("extra_instructions") or ""),
+                        str(body.get("output_requirements") or ""),
+                        str(body.get("extra_constraints") or ""),
+                        str(project.get("notes") or ""),
+                    ]
+                )
+            )
+            self._send_json(HTTPStatus.OK, {**res, "history_item": saved, "secret_warnings": secret_warnings})
             return
 
         if path == "/api/handoffs/templates":
@@ -961,6 +1008,17 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"restored": restored, "pre_restore_backup": pre})
             return
 
+        if path == "/api/projects/rescan-stacks":
+            updated_count = 0
+            for p in db.list_projects():
+                p_path = Path(p["path"])
+                if p_path.exists() and p_path.is_dir():
+                    langs, fws = detect_stack(p_path)
+                    db.update_project(p["id"], {"languages": langs, "frameworks": fws})
+                    updated_count += 1
+            self._send_json(HTTPStatus.OK, {"updated": updated_count, "projects": self._enrich_projects(db.list_projects())})
+            return
+
         if path == "/api/cache/refresh":
             self.server.git_cache.invalidate()
             projects = self._enrich_projects(db.list_projects(), force_refresh=True)
@@ -1094,6 +1152,21 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     clean["backup_retention_count"] = max(1, min(int(body["backup_retention_count"]), 50))
                 except (TypeError, ValueError):
                     pass
+            if "density" in body and body["density"] in ("comfortable", "compact"):
+                clean["density"] = body["density"]
+            if "focus_sound" in body:
+                clean["focus_sound"] = bool(body["focus_sound"])
+            if "sysmon_interval_sec" in body:
+                try:
+                    clean["sysmon_interval_sec"] = max(2, min(int(body["sysmon_interval_sec"]), 30))
+                except (TypeError, ValueError):
+                    pass
+            if "dashboard_widget_order" in body and isinstance(body["dashboard_widget_order"], list):
+                valid = [w for w in body["dashboard_widget_order"] if w in DEFAULT_DASHBOARD_WIDGET_ORDER]
+                for w in DEFAULT_DASHBOARD_WIDGET_ORDER:
+                    if w not in valid:
+                        valid.append(w)
+                clean["dashboard_widget_order"] = valid
             if "sidebar_collapsed" in body:
                 clean["sidebar_collapsed"] = bool(body["sidebar_collapsed"])
             if "dashboard_widgets" in body and isinstance(body["dashboard_widgets"], dict):

@@ -1,4 +1,4 @@
-"""Security utilities: CSRF tokens, Origin validation, path checks, URL redaction."""
+"""Security utilities: CSRF tokens, Origin validation, path checks, URL redaction, secret hints."""
 
 from __future__ import annotations
 
@@ -17,6 +17,16 @@ from .config import (
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
+_SECRET_PATTERNS = [
+    ("OpenAI-style API key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    ("GitHub personal token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+    ("AWS access key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("Private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("JWT token", re.compile(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}\b")),
+    ("Generic password/secret assignment", re.compile(r"(?i)\b(?:password|secret|api_key|apikey|access_token)\s*[:=]\s*['\"]?[^\s'\"]{8,}")),
+]
+
 
 class SecurityError(ValueError):
     """Raised when a security validation check fails."""
@@ -33,7 +43,6 @@ def verify_csrf_token(expected: str, provided: str | None) -> bool:
 
 
 def is_allowed_origin(origin: str | None, port: int) -> bool:
-    """Allow requests with no Origin header (same-origin/CLI) or matching localhost origin."""
     if not origin:
         return True
     parsed = urlparse(origin)
@@ -110,7 +119,6 @@ def is_sensitive_filename(name: str) -> bool:
     if lower.startswith(".env.") or lower.startswith(".env"):
         return True
     if any(token in lower for token in ("secret", "credential", "private_key", "private-key", "apikey", "api_key")):
-        # Allow source docs named e.g. secrets_manager.md only if not config/key; be conservative for common secret files
         _, ext = os.path.splitext(lower)
         if ext in ("", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env", ".txt", ".key", ".pem"):
             return True
@@ -132,7 +140,6 @@ def redact_remote_url(url: str | None) -> str:
     if not raw:
         return ""
 
-    # Standard URL form: scheme://user:pass@host/path
     if "://" in raw:
         try:
             parsed = urlparse(raw)
@@ -142,14 +149,12 @@ def redact_remote_url(url: str | None) -> str:
                     netloc = f"{netloc}:{parsed.port}"
                 netloc = f"***@{netloc}"
                 return urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, "", ""))
-            # Strip query params that might carry tokens
             if parsed.query:
                 return urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, "", ""))
             return raw
         except ValueError:
             return raw
 
-    # SCP-like SSH form: git@github.com:org/repo.git (safe to keep username 'git', redact tokens)
     if "@" in raw and ":" in raw:
         user_part, rest = raw.split("@", 1)
         if ":" in user_part or len(user_part) > 24:
@@ -157,3 +162,13 @@ def redact_remote_url(url: str | None) -> str:
         return raw
 
     return raw
+
+
+def detect_likely_secrets(text: str | None) -> list[str]:
+    """Conservative heuristic check for likely credentials in user-entered text.
+
+    Does NOT guarantee perfect secret detection; always advise manual review.
+    """
+    if not text:
+        return []
+    return [label for label, pattern in _SECRET_PATTERNS if pattern.search(text)]
