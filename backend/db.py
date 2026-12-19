@@ -1398,6 +1398,16 @@ class Database:
                     (like,),
                 ):
                     results.append({"kind": "workspace", "id": r["id"], "title": r["name"], "sub": "Workspace profile", "href": "#/launcher"})
+                for r in conn.execute(
+                    "SELECT id, objective, agent_id, status FROM ai_workflows WHERE objective LIKE ? OR completion_report LIKE ? LIMIT 5",
+                    (like, like),
+                ):
+                    results.append({"kind": "workflow", "id": r["id"], "title": r["objective"], "sub": f"Workflow · {r['agent_id']} · {r['status']}", "href": "#/ai-workflows"})
+                for r in conn.execute(
+                    "SELECT id, name, agent_id FROM ai_session_plans WHERE name LIKE ? OR notes LIKE ? LIMIT 4",
+                    (like, like),
+                ):
+                    results.append({"kind": "plan", "id": r["id"], "title": r["name"], "sub": f"Session plan · {r['agent_id']}", "href": "#/ai-planner"})
             finally:
                 conn.close()
         return results[: max(1, min(limit, 50))]
@@ -1418,6 +1428,9 @@ class Database:
                     "snippets",
                     "journal_entries",
                     "workspaces",
+                    "ai_workflows",
+                    "ai_session_plans",
+                    "ai_plan_tasks",
                 ):
                     try:
                         v3_dump[tbl] = [dict(r) for r in c.execute(f"SELECT * FROM {tbl}").fetchall()]

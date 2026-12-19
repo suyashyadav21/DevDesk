@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.3.0 — 2026-12-20
+
+### Added
+- **Unified AI Workflow Center** (`backend/ai_center.py`, `frontend/js/views/ai_workflows.js`): Guided end-to-end loop linking Projects, Agent Profiles, auto-generated Prompts, Handoff snapshots, Agent Tasks, manual Quota before/after readings (with calculated consumption delta), sanitized completion report import, verified results, and follow-up workflow chains.
+- **Advanced Manual AI Quota Management** (`frontend/js/views/ai_quotas.js`): Custom units, historical snapshot deltas (`avg_snapshot_delta_pct`), and estimated remaining tasks clearly labeled as estimates based on manual snapshots.
+- **AI Development Session Planner** (`frontend/js/views/ai_planner.js`): Manual quota & time budget planning with ordered tasks, live remaining budget calculations, budget overrun warnings, completion recording (actual quota/duration), and quick links to the Workflow Center.
+- **Schema Migration v4** (`backend/migrations.py`): Adds `ai_workflows`, `ai_session_plans`, `ai_plan_tasks`, and `custom_unit`/`est_per_task` on `ai_quotas`. Included in `export_data()` and `universal_search()`.
+
 ## v3.2.1 — 2026-12-20
 
 ### Structural Redesign

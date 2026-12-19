@@ -9,7 +9,9 @@ import { applyAppearance, navigate, parseHash, state } from "./state.js";
 import { closeModal, escapeHtml, formatDuration, openContextMenu, openModal, setWorkspaceStatus, toast } from "./ui.js";
 import { renderAiAgents } from "./views/ai_agents.js";
 import { renderAiHandoff } from "./views/ai_handoff.js";
+import { renderAiPlanner } from "./views/ai_planner.js";
 import { renderAiQuotas } from "./views/ai_quotas.js";
+import { renderAiWorkflows } from "./views/ai_workflows.js";
 import { renderAnalytics } from "./views/analytics.js";
 import { renderCommandVault } from "./views/command_vault.js";
 import { renderDependencies } from "./views/dependencies.js";
@@ -43,7 +45,9 @@ const NAV_GROUPS = [
   {
     label: "AI Workflows",
     items: [
-      { id: "ai-handoff", label: "Handoff Center", href: "#/ai-handoff", icon: "sparkles" },
+      { id: "ai-workflows", label: "Workflow Center", href: "#/ai-workflows", icon: "sparkles" },
+      { id: "ai-handoff", label: "Handoff Builder", href: "#/ai-handoff", icon: "fileText" },
+      { id: "ai-planner", label: "Session Planner", href: "#/ai-planner", icon: "flag" },
       { id: "ai-agents", label: "AI Agents", href: "#/ai-agents", icon: "cpu" },
       { id: "ai-quotas", label: "AI Quotas", href: "#/ai-quotas", icon: "barChart" },
     ],
@@ -311,7 +315,9 @@ async function renderCurrentRoute() {
     knowledge: "Knowledge Base",
     journal: "Development Journal",
     "notes-tasks": "Tasks & Kanban",
-    "ai-handoff": "AI Handoff Center",
+    "ai-handoff": "AI Handoff Builder",
+    "ai-workflows": "AI Workflow Center",
+    "ai-planner": "AI Session Planner",
     "ai-agents": "AI Agents",
     "ai-quotas": "AI Quotas",
     launcher: "Workspace Launcher",
@@ -339,6 +345,8 @@ async function renderCurrentRoute() {
     case "journal": await renderJournal(root); break;
     case "notes-tasks": await renderNotesTasks(root, hooks); break;
     case "ai-handoff": await renderAiHandoff(root, state.route.param); break;
+    case "ai-workflows": await renderAiWorkflows(root); break;
+    case "ai-planner": await renderAiPlanner(root); break;
     case "ai-agents": await renderAiAgents(root); break;
     case "ai-quotas": await renderAiQuotas(root); break;
     case "launcher": await renderLauncher(root); break;

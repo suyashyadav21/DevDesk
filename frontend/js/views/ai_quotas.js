@@ -54,9 +54,15 @@ export async function renderAiQuotas(root) {
                 </div>
                 <div class="progress-track"><div class="progress-fill ${cls}" style="width:${remPct}%"></div></div>
                 <div style="display:flex;justify-content:space-between;font-size:11px" class="muted">
-                  <span>${q.remaining_quota !== null && q.total_quota ? `${q.remaining_quota} / ${q.total_quota}` : `${q.usage_percent}% used (manual)`}</span>
+                  <span>${q.remaining_quota !== null && q.total_quota ? `${q.remaining_quota} / ${q.total_quota} ${escapeHtml(q.custom_unit || q.quota_type)}` : `${q.usage_percent}% used (manual)`}</span>
                   <span>Reset: ${escapeHtml(formatCountdown(q.reset_at))}</span>
                 </div>
+                ${q.avg_snapshot_delta_pct !== null || q.est_remaining_tasks !== null ? `
+                  <div class="muted" style="font-size:11px;display:flex;gap:8px;flex-wrap:wrap">
+                    ${q.avg_snapshot_delta_pct !== null ? `<span class="badge" title="Calculated from manual snapshot deltas">Est. ${q.avg_snapshot_delta_pct}%/snapshot</span>` : ""}
+                    ${q.est_remaining_tasks !== null ? `<span class="badge badge-accent" title="Estimate only">~${q.est_remaining_tasks} task(s) left (est.)</span>` : ""}
+                  </div>
+                ` : ""}
                 ${q.notes ? `<div class="secondary" style="font-size:12px">${escapeHtml(q.notes)}</div>` : ""}
                 <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:auto">
                   <button class="btn btn-sm" type="button" data-qt-upd="${q.id}">Update Usage</button>

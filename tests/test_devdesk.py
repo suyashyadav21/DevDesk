@@ -98,12 +98,80 @@ class MigrationAndPreservationTests(unittest.TestCase):
             src_conn.close()
 
             db = Database(copy_db)
-            self.assertEqual(db.schema_version(), 3)
+            self.assertEqual(db.schema_version(), 4)
             self.assertEqual(len(db.list_projects()), before_projects)
             self.assertEqual(len(db.list_commands()), before_commands)
             # Re-running initialization is idempotent
             db2 = Database(copy_db)
             self.assertEqual(db2.migrations_applied, [])
+
+    def test_v33_ai_productivity_center(self) -> None:
+        from backend.ai_center import AICenterRepository
+        from backend.db_v3 import V3Repository
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(Path(tmp) / "v33.db")
+            v3 = V3Repository(db)
+            aic = AICenterRepository(db, v3)
+
+            # Create linked workflow (auto-creates handoff + agent task)
+            wf = aic.create_workflow(
+                {
+                    "agent_id": "antigravity",
+                    "task_type": "feature",
+                    "objective": "Add quota planner",
+                    "prompt_markdown": "# Task\nBuild planner",
+                    "quota_before": 20.0,
+                    "create_handoff": True,
+                    "create_agent_task": True,
+                }
+            )
+            self.assertIsNotNone(wf["handoff_id"])
+            self.assertIsNotNone(wf["agent_task_id"])
+
+            # Update status + record quota_after + completion report
+            wf2 = aic.update_workflow(
+                wf["id"],
+                {
+                    "status": "completed",
+                    "quota_after": 17.5,
+                    "completion_report": "<script>alert(1)</script>Done",
+                    "verified_results": "All tests pass",
+                    "next_steps": "Release notes",
+                },
+            )
+            self.assertEqual(wf2["estimated_consumption"], 2.5)
+            self.assertEqual(wf2["status"], "completed")
+
+            # Follow-up workflow chain
+            fu = aic.create_workflow({"agent_id": "antigravity", "objective": "Write release notes", "parent_workflow_id": wf["id"]})
+            self.assertEqual(fu["parent_workflow_id"], wf["id"])
+
+            # Quota delta & estimated remaining tasks
+            q = v3.create_quota({"service_name": "Antigravity", "usage_percent": 80})
+            v3.update_quota(q["id"], {"usage_percent": 85})
+            enriched = aic.enrich_quotas(v3.list_quotas())[0]
+            self.assertEqual(enriched["avg_snapshot_delta_pct"], 5.0)
+            self.assertEqual(enriched["remaining_percent"], 15.0)
+            self.assertEqual(enriched["est_remaining_tasks"], 3)
+
+            # Session planner budget warnings & actuals
+            plan = aic.create_plan({"name": "Sprint", "agent_id": "antigravity", "remaining_quota": 10, "quota_unit": "%", "time_budget_min": 60})
+            t1 = aic.add_plan_task(plan["id"], {"title": "Task A", "est_quota": 7, "est_duration_min": 40})
+            aic.add_plan_task(plan["id"], {"title": "Task B", "est_quota": 6, "est_duration_min": 30})
+            loaded = aic.list_plans()[0]
+            self.assertEqual(len(loaded["warnings"]), 2)
+            aic.update_plan_task(t1["id"], {"status": "completed", "actual_quota": 5, "actual_duration_min": 35})
+            loaded2 = aic.list_plans()[0]
+            self.assertEqual(loaded2["completed_tasks"], 1)
+            self.assertEqual(loaded2["actual_quota_used"], 5.0)
+
+            # Universal search & export completeness
+            hits = db.universal_search("Add quota planner")
+            self.assertTrue(any(h["kind"] == "workflow" for h in hits))
+            exp = db.export_data()
+            for key in ("ai_workflows", "ai_session_plans", "ai_plan_tasks"):
+                self.assertIn(key, exp)
 
     def test_v3_end_to_end_apis(self) -> None:
         from backend.deps_inspector import inspect_project_dependencies
@@ -342,8 +410,8 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.2.1")
-        self.assertEqual(health["schema_version"], 3)
+        self.assertEqual(health["version"], "3.3.0")
+        self.assertEqual(health["schema_version"], 4)
 
         # Add project
         st, pr = self._req("POST", "/api/projects", {"path": str(self.repo_path), "name": "Demo"})

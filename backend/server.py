@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .actions import open_in_explorer, open_in_powershell
+from .ai_center import AICenterRepository
 from .backup import (
     build_json_export_payload,
     create_sqlite_backup,
@@ -107,6 +108,7 @@ class DevDeskServer(ThreadingHTTPServer):
         self.backup_dir = Path(backup_dir)
         self.db = Database(self.db_path)
         self.v3 = V3Repository(self.db)
+        self.ai_center = AICenterRepository(self.db, self.v3)
         self.git_cache = GitStatusCache()
         self.jobs = JobManager(max_workers=3)
         self.csrf_token = generate_csrf_token()
@@ -685,7 +687,28 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"profiles": v3.list_agent_profiles(), "tasks": v3.list_agent_tasks()})
             return
         if path == "/api/quotas":
-            self._send_json(HTTPStatus.OK, {"quotas": v3.list_quotas()})
+            self._send_json(HTTPStatus.OK, {"quotas": self.server.ai_center.enrich_quotas(v3.list_quotas())})
+            return
+        if path == "/api/ai-workflows":
+            pid_raw = query.get("project_id", [None])[0]
+            pid = int(pid_raw) if pid_raw and pid_raw.isdigit() else None
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "workflows": self.server.ai_center.list_workflows(status=query.get("status", [None])[0], project_id=pid),
+                    "profiles": v3.list_agent_profiles(),
+                    "handoff_types": [{"id": k, **v} for k, v in HANDOFF_TYPES.items()],
+                },
+            )
+            return
+        if path == "/api/ai-plans":
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "plans": self.server.ai_center.list_plans(),
+                    "profiles": v3.list_agent_profiles(),
+                },
+            )
             return
         if path == "/api/knowledge":
             self._send_json(HTTPStatus.OK, {"entries": v3.list_knowledge(query=query.get("q", [None])[0], category=query.get("category", [None])[0])})
@@ -1103,6 +1126,16 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(HTTPStatus.CREATED, {"workspace": v3.create_workspace(body)})
             return
+        if path == "/api/ai-workflows":
+            self._send_json(HTTPStatus.CREATED, {"workflow": self.server.ai_center.create_workflow(body)})
+            return
+        if path == "/api/ai-plans":
+            self._send_json(HTTPStatus.CREATED, {"plan": self.server.ai_center.create_plan(body)})
+            return
+        m_pt = re.fullmatch(r"/api/ai-plans/(\d+)/tasks", path)
+        if m_pt:
+            self._send_json(HTTPStatus.CREATED, {"task": self.server.ai_center.add_plan_task(int(m_pt.group(1)), body)})
+            return
         m_wlaunch = re.fullmatch(r"/api/workspaces/(\d+)/launch", path)
         if m_wlaunch:
             wid = int(m_wlaunch.group(1))
@@ -1213,6 +1246,22 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                 self._send_error_json(HTTPStatus.NOT_FOUND, "Snippet not found.")
                 return
             self._send_json(HTTPStatus.OK, {"snippet": upd})
+            return
+        m_wf = re.fullmatch(r"/api/ai-workflows/(\d+)", path)
+        if m_wf:
+            upd = self.server.ai_center.update_workflow(int(m_wf.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Workflow not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"workflow": upd})
+            return
+        m_pt_u = re.fullmatch(r"/api/ai-plan-tasks/(\d+)", path)
+        if m_pt_u:
+            upd = self.server.ai_center.update_plan_task(int(m_pt_u.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Plan task not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"task": upd})
             return
 
         m_ms = re.fullmatch(r"/api/milestones/(\d+)", path)
@@ -1337,6 +1386,9 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             (r"/api/snippets/(\d+)", self.server.v3.delete_snippet, "Snippet"),
             (r"/api/journal/(\d+)", self.server.v3.delete_journal, "Journal entry"),
             (r"/api/workspaces/(\d+)", self.server.v3.delete_workspace, "Workspace"),
+            (r"/api/ai-workflows/(\d+)", self.server.ai_center.delete_workflow, "AI workflow"),
+            (r"/api/ai-plans/(\d+)", self.server.ai_center.delete_plan, "AI session plan"),
+            (r"/api/ai-plan-tasks/(\d+)", self.server.ai_center.delete_plan_task, "AI plan task"),
         ):
             m = re.fullmatch(pattern, path)
             if m:

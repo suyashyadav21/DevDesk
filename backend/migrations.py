@@ -408,10 +408,83 @@ def _migration_3(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migration_4(conn: sqlite3.Connection) -> None:
+    """DevDesk v3.3.0 Unified AI Productivity Center schema expansion."""
+    _add_column_if_missing(conn, "ai_quotas", "custom_unit", "TEXT NOT NULL DEFAULT ''")
+    _add_column_if_missing(conn, "ai_quotas", "est_per_task", "REAL")
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS ai_workflows (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER,
+            agent_id TEXT NOT NULL DEFAULT 'antigravity',
+            task_type TEXT NOT NULL DEFAULT 'continue',
+            objective TEXT NOT NULL,
+            prompt_markdown TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft',
+            handoff_id INTEGER,
+            agent_task_id INTEGER,
+            parent_workflow_id INTEGER,
+            quota_before REAL,
+            quota_after REAL,
+            completion_report TEXT NOT NULL DEFAULT '',
+            verified_results TEXT NOT NULL DEFAULT '',
+            issues TEXT NOT NULL DEFAULT '',
+            next_steps TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            completed_at TEXT,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL,
+            FOREIGN KEY (handoff_id) REFERENCES handoff_history(id) ON DELETE SET NULL,
+            FOREIGN KEY (agent_task_id) REFERENCES agent_tasks(id) ON DELETE SET NULL,
+            FOREIGN KEY (parent_workflow_id) REFERENCES ai_workflows(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_wf_project ON ai_workflows(project_id);
+        CREATE INDEX IF NOT EXISTS idx_ai_wf_status ON ai_workflows(status);
+
+        CREATE TABLE IF NOT EXISTS ai_session_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            agent_id TEXT NOT NULL DEFAULT 'antigravity',
+            project_id INTEGER,
+            remaining_quota REAL NOT NULL DEFAULT 100,
+            quota_unit TEXT NOT NULL DEFAULT '%',
+            time_budget_min INTEGER NOT NULL DEFAULT 120,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_plan_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            plan_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            priority TEXT NOT NULL DEFAULT 'medium',
+            est_quota REAL NOT NULL DEFAULT 0,
+            est_duration_min INTEGER NOT NULL DEFAULT 15,
+            actual_quota REAL,
+            actual_duration_min INTEGER,
+            status TEXT NOT NULL DEFAULT 'planned',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            depends_on_id INTEGER,
+            linked_workflow_id INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (plan_id) REFERENCES ai_session_plans(id) ON DELETE CASCADE,
+            FOREIGN KEY (linked_workflow_id) REFERENCES ai_workflows(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_plan_tasks ON ai_plan_tasks(plan_id);
+        """
+    )
+
+
 MIGRATIONS = [
     (1, "Baseline v1.0 schema", _migration_1),
     (2, "DevDesk v2.0 schema expansion", _migration_2),
     (3, "DevDesk v3.0 Personal Developer OS schema", _migration_3),
+    (4, "DevDesk v3.3 Unified AI Productivity Center schema", _migration_4),
 ]
 
 
