@@ -98,12 +98,58 @@ class MigrationAndPreservationTests(unittest.TestCase):
             src_conn.close()
 
             db = Database(copy_db)
-            self.assertEqual(db.schema_version(), 2)
+            self.assertEqual(db.schema_version(), 3)
             self.assertEqual(len(db.list_projects()), before_projects)
             self.assertEqual(len(db.list_commands()), before_commands)
             # Re-running initialization is idempotent
             db2 = Database(copy_db)
             self.assertEqual(db2.migrations_applied, [])
+
+    def test_v3_end_to_end_apis(self) -> None:
+        from backend.deps_inspector import inspect_project_dependencies
+        from backend.env_inspector import inspect_environment
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj_dir = root / "app"
+            _init_temp_repo(proj_dir)
+            (proj_dir / "package.json").write_text('{"dependencies":{"express":"^4.18.0"},"devDependencies":{"vitest":"^1.0.0"}}', encoding="utf-8")
+            deps = inspect_project_dependencies({"id": 1, "name": "app", "path": str(proj_dir)})
+            self.assertEqual(len(deps["manifests"]), 2)
+            env = inspect_environment()
+            self.assertGreaterEqual(env["installed_count"], 1)
+
+            db = Database(root / "v3.db")
+            from backend.db_v3 import V3Repository
+            v3 = V3Repository(db)
+            self.assertGreaterEqual(len(v3.list_agent_profiles()), 7)
+            at = v3.create_agent_task({"agent_id": "antigravity", "objective": "Build v3", "status": "planned"})
+            self.assertEqual(at["status"], "planned")
+            self.assertEqual(v3.update_agent_task(at["id"], {"status": "completed"})["status"], "completed")
+
+            q = v3.create_quota({"service_name": "Antigravity", "usage_percent": 30})
+            self.assertEqual(len(q["snapshots"]), 1)
+            q2 = v3.update_quota(q["id"], {"usage_percent": 85})
+            self.assertTrue(q2["is_low"])
+            self.assertEqual(len(q2["snapshots"]), 2)
+
+            kb = v3.create_knowledge({"title": "ADR 1", "category": "Architecture Decision", "content": "Use stdlib."})
+            self.assertEqual(len(v3.list_knowledge(query="ADR")), 1)
+            self.assertTrue(v3.delete_knowledge(kb["id"]))
+
+            sn = v3.create_snippet({"title": "Hello", "language": "python", "code": "print(1)"})
+            self.assertEqual(len(v3.list_snippets(language="python")), 1)
+            self.assertTrue(v3.delete_snippet(sn["id"]))
+
+            j = v3.create_journal({"work_completed": "Shipped v3.0", "tags": "release"})
+            self.assertEqual(v3.weekly_journal_summary()["entry_count"], 1)
+            self.assertTrue(v3.delete_journal(j["id"]))
+
+            proj, _ = db.create_or_update_discovered_project(name="app", path=str(proj_dir), languages=["Python"], frameworks=[])
+            t = db.create_task(project_id=proj["id"], title="Kanban test")
+            upd = v3.update_task_board_status(t["id"], "in_progress")
+            self.assertEqual(upd["board_status"], "in_progress")
+            upd2 = v3.update_task_board_status(t["id"], "completed")
+            self.assertEqual(upd2["status"], "completed")
 
 
 class DiscoveryGitAndStorageTests(unittest.TestCase):
@@ -286,8 +332,8 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "2.1.0")
-        self.assertEqual(health["schema_version"], 2)
+        self.assertEqual(health["version"], "3.0.0")
+        self.assertEqual(health["schema_version"], 3)
 
         # Add project
         st, pr = self._req("POST", "/api/projects", {"path": str(self.repo_path), "name": "Demo"})

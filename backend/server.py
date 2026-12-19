@@ -36,11 +36,15 @@ from .config import (
 )
 from .context_gen import generate_ai_context
 from .db import Database, utc_now_iso
+from .db_v3 import V3Repository
+from .deps_inspector import inspect_project_dependencies
 from .discovery import detect_stack, discover_git_repositories
+from .env_inspector import inspect_environment
 from .git_service import GitStatusCache
 from .handoff import AGENT_PROFILES, HANDOFF_TYPES, generate_handoff_prompt
 from .intelligence import build_portfolio_templates, inspect_project_intelligence
 from .jobs import JobManager
+from .launcher import detect_editors, launch_workspace_components
 from .security import (
     SecurityError,
     detect_likely_secrets,
@@ -102,6 +106,7 @@ class DevDeskServer(ThreadingHTTPServer):
         self.db_path = Path(db_path)
         self.backup_dir = Path(backup_dir)
         self.db = Database(self.db_path)
+        self.v3 = V3Repository(self.db)
         self.git_cache = GitStatusCache()
         self.jobs = JobManager(max_workers=3)
         self.csrf_token = generate_csrf_token()
@@ -390,6 +395,12 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                         "uptime_sec": sys_snap.get("uptime_sec"),
                         "devdesk_memory_bytes": sys_snap.get("devdesk_memory_bytes"),
                     },
+                    "quotas_summary": [
+                        {"id": q["id"], "service_name": q["service_name"], "usage_percent": q["usage_percent"], "is_low": q["is_low"], "reset_at": q["reset_at"]}
+                        for q in self.server.v3.list_quotas()[:4]
+                    ],
+                    "agent_tasks_summary": self.server.v3.list_agent_tasks()[:4],
+                    "journal_summary": self.server.v3.weekly_journal_summary(),
                 },
             )
             return
@@ -656,6 +667,37 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     "backup_dir": str(self.server.backup_dir),
                 },
             )
+            return
+
+        # ── DevDesk v3.0 GET Endpoints ───────────────────────────────────────
+        v3 = self.server.v3
+        if path == "/api/agents":
+            self._send_json(HTTPStatus.OK, {"profiles": v3.list_agent_profiles(), "tasks": v3.list_agent_tasks()})
+            return
+        if path == "/api/quotas":
+            self._send_json(HTTPStatus.OK, {"quotas": v3.list_quotas()})
+            return
+        if path == "/api/knowledge":
+            self._send_json(HTTPStatus.OK, {"entries": v3.list_knowledge(query=query.get("q", [None])[0], category=query.get("category", [None])[0])})
+            return
+        if path == "/api/snippets":
+            self._send_json(HTTPStatus.OK, {"snippets": v3.list_snippets(query=query.get("q", [None])[0], language=query.get("language", [None])[0])})
+            return
+        if path == "/api/journal":
+            self._send_json(HTTPStatus.OK, {"entries": v3.list_journal(query=query.get("q", [None])[0]), "weekly": v3.weekly_journal_summary()})
+            return
+        if path == "/api/workspaces":
+            self._send_json(HTTPStatus.OK, {"workspaces": v3.list_workspaces(), "editors": detect_editors()})
+            return
+        if path == "/api/environment":
+            force = query.get("refresh", ["0"])[0] == "1"
+            self._send_json(HTTPStatus.OK, inspect_environment(force=force))
+            return
+        if path == "/api/dependencies":
+            pid_raw = query.get("project_id", [None])[0]
+            projects = [db.get_project(int(pid_raw))] if pid_raw and pid_raw.isdigit() else db.list_projects()
+            projects = [p for p in projects if p]
+            self._send_json(HTTPStatus.OK, {"projects": [inspect_project_dependencies(p) for p in projects]})
             return
 
         if path == "/api/settings":
@@ -1025,6 +1067,50 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"ok": True, "projects": projects})
             return
 
+        # ── DevDesk v3.0 POST Endpoints ──────────────────────────────────────
+        v3 = self.server.v3
+        if path == "/api/agents/profiles":
+            self._send_json(HTTPStatus.CREATED, {"profile": v3.upsert_agent_profile(body)})
+            return
+        if path == "/api/agents/tasks":
+            self._send_json(HTTPStatus.CREATED, {"task": v3.create_agent_task(body)})
+            return
+        if path == "/api/quotas":
+            self._send_json(HTTPStatus.CREATED, {"quota": v3.create_quota(body)})
+            return
+        if path == "/api/knowledge":
+            self._send_json(HTTPStatus.CREATED, {"entry": v3.create_knowledge(body)})
+            return
+        if path == "/api/snippets":
+            self._send_json(HTTPStatus.CREATED, {"snippet": v3.create_snippet(body)})
+            return
+        if path == "/api/journal":
+            self._send_json(HTTPStatus.CREATED, {"entry": v3.create_journal(body)})
+            return
+        if path == "/api/workspaces":
+            if not body.get("project_id"):
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "project_id is required.")
+                return
+            self._send_json(HTTPStatus.CREATED, {"workspace": v3.create_workspace(body)})
+            return
+        m_wlaunch = re.fullmatch(r"/api/workspaces/(\d+)/launch", path)
+        if m_wlaunch:
+            wid = int(m_wlaunch.group(1))
+            ws = next((w for w in v3.list_workspaces() if w["id"] == wid), None)
+            if not ws:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Workspace not found.")
+                return
+            res = launch_workspace_components(
+                ws["project_path"],
+                open_explorer=bool(ws["open_explorer"]),
+                open_powershell=bool(ws["open_powershell"]),
+                open_editor=bool(ws["open_editor"]),
+                editor_id=body.get("editor_id"),
+            )
+            v3.mark_workspace_launched(wid)
+            self._send_json(HTTPStatus.OK, res)
+            return
+
         self._send_error_json(HTTPStatus.NOT_FOUND, "API endpoint not found.")
 
     # ── API PATCH / PUT ──────────────────────────────────────────────────────
@@ -1071,11 +1157,52 @@ class DevDeskHandler(BaseHTTPRequestHandler):
 
         m_task = re.fullmatch(r"/api/tasks/(\d+)", path)
         if m_task:
-            updated = db.update_task(int(m_task.group(1)), body)
+            tid = int(m_task.group(1))
+            if "board_status" in body and len(body) == 1:
+                updated = self.server.v3.update_task_board_status(tid, str(body["board_status"]))
+            else:
+                updated = db.update_task(tid, body)
+                if updated and "board_status" in body:
+                    updated = self.server.v3.update_task_board_status(tid, str(body["board_status"]))
             if not updated:
                 self._send_error_json(HTTPStatus.NOT_FOUND, "Task not found.")
                 return
             self._send_json(HTTPStatus.OK, {"task": updated})
+            return
+
+        # ── DevDesk v3.0 PATCH Endpoints ─────────────────────────────────────
+        v3 = self.server.v3
+        m_at = re.fullmatch(r"/api/agents/tasks/(\d+)", path)
+        if m_at:
+            upd = v3.update_agent_task(int(m_at.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Agent task not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"task": upd})
+            return
+        m_q = re.fullmatch(r"/api/quotas/(\d+)", path)
+        if m_q:
+            upd = v3.update_quota(int(m_q.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Quota not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"quota": upd})
+            return
+        m_kb = re.fullmatch(r"/api/knowledge/(\d+)", path)
+        if m_kb:
+            upd = v3.update_knowledge(int(m_kb.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Knowledge entry not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"entry": upd})
+            return
+        m_sn = re.fullmatch(r"/api/snippets/(\d+)", path)
+        if m_sn:
+            upd = v3.update_snippet(int(m_sn.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Snippet not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"snippet": upd})
             return
 
         m_ms = re.fullmatch(r"/api/milestones/(\d+)", path)
@@ -1194,6 +1321,12 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             (r"/api/sessions/(\d+)", db.delete_session, "Session"),
             (r"/api/handoffs/templates/(\d+)", db.delete_handoff_template, "Template"),
             (r"/api/handoffs/history/(\d+)", db.delete_handoff_history, "Handoff"),
+            (r"/api/agents/tasks/(\d+)", self.server.v3.delete_agent_task, "Agent task"),
+            (r"/api/quotas/(\d+)", self.server.v3.delete_quota, "Quota"),
+            (r"/api/knowledge/(\d+)", self.server.v3.delete_knowledge, "Knowledge entry"),
+            (r"/api/snippets/(\d+)", self.server.v3.delete_snippet, "Snippet"),
+            (r"/api/journal/(\d+)", self.server.v3.delete_journal, "Journal entry"),
+            (r"/api/workspaces/(\d+)", self.server.v3.delete_workspace, "Workspace"),
         ):
             m = re.fullmatch(pattern, path)
             if m:

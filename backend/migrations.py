@@ -246,9 +246,172 @@ def _migration_2(conn: sqlite3.Connection) -> None:
             )
 
 
+def _migration_3(conn: sqlite3.Connection) -> None:
+    """DevDesk v3.0.0 Personal Developer Operating System schema expansion."""
+    _add_column_if_missing(conn, "tasks", "board_status", "TEXT NOT NULL DEFAULT 'todo'")
+    _add_column_if_missing(conn, "tasks", "tags_json", "TEXT NOT NULL DEFAULT '[]'")
+    _add_column_if_missing(conn, "milestones", "start_date", "TEXT")
+    _add_column_if_missing(conn, "milestones", "completed_date", "TEXT")
+
+    # Sync existing task statuses into board_status without altering existing rows' status
+    conn.execute("UPDATE tasks SET board_status = 'completed' WHERE status = 'completed' AND board_status = 'todo'")
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS agent_profiles (
+            id TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            provider TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            strengths TEXT NOT NULL DEFAULT '',
+            limitations TEXT NOT NULL DEFAULT '',
+            preferred_tasks TEXT NOT NULL DEFAULT '',
+            instructions TEXT NOT NULL DEFAULT '',
+            context_budget INTEGER NOT NULL DEFAULT 12000,
+            subscription_info TEXT NOT NULL DEFAULT '',
+            is_builtin INTEGER NOT NULL DEFAULT 0,
+            last_used_at TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT NOT NULL,
+            project_id INTEGER,
+            objective TEXT NOT NULL,
+            prompt_markdown TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'planned',
+            started_at TEXT,
+            completed_at TEXT,
+            report TEXT NOT NULL DEFAULT '',
+            verified_results TEXT NOT NULL DEFAULT '',
+            issues TEXT NOT NULL DEFAULT '',
+            next_steps TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_agent_tasks_status ON agent_tasks(status);
+
+        CREATE TABLE IF NOT EXISTS ai_quotas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            service_name TEXT NOT NULL,
+            plan_name TEXT NOT NULL DEFAULT '',
+            quota_type TEXT NOT NULL DEFAULT 'percentage',
+            total_quota REAL,
+            remaining_quota REAL,
+            usage_percent REAL NOT NULL DEFAULT 0,
+            reset_schedule TEXT NOT NULL DEFAULT '',
+            reset_at TEXT,
+            timezone TEXT NOT NULL DEFAULT 'local',
+            low_warning_percent REAL NOT NULL DEFAULT 20,
+            notes TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_quota_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            quota_id INTEGER NOT NULL,
+            remaining_quota REAL,
+            usage_percent REAL NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '',
+            recorded_at TEXT NOT NULL,
+            FOREIGN KEY (quota_id) REFERENCES ai_quotas(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_quota_snaps ON ai_quota_snapshots(quota_id);
+
+        CREATE TABLE IF NOT EXISTS knowledge_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Technical Note',
+            content TEXT NOT NULL DEFAULT '',
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            related_ids_json TEXT NOT NULL DEFAULT '[]',
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            is_favorite INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_kb_project ON knowledge_entries(project_id);
+
+        CREATE TABLE IF NOT EXISTS snippets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER,
+            title TEXT NOT NULL,
+            language TEXT NOT NULL DEFAULT 'python',
+            description TEXT NOT NULL DEFAULT '',
+            code TEXT NOT NULL,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            is_favorite INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_snippets_lang ON snippets(language);
+
+        CREATE TABLE IF NOT EXISTS journal_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry_date TEXT NOT NULL,
+            project_id INTEGER,
+            work_completed TEXT NOT NULL DEFAULT '',
+            challenges TEXT NOT NULL DEFAULT '',
+            bugs_solved TEXT NOT NULL DEFAULT '',
+            lessons_learned TEXT NOT NULL DEFAULT '',
+            decisions_made TEXT NOT NULL DEFAULT '',
+            next_steps TEXT NOT NULL DEFAULT '',
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_journal_date ON journal_entries(entry_date);
+
+        CREATE TABLE IF NOT EXISTS workspaces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            project_id INTEGER NOT NULL,
+            open_explorer INTEGER NOT NULL DEFAULT 1,
+            open_powershell INTEGER NOT NULL DEFAULT 0,
+            open_editor INTEGER NOT NULL DEFAULT 1,
+            start_focus INTEGER NOT NULL DEFAULT 0,
+            notes TEXT NOT NULL DEFAULT '',
+            last_launched_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+        );
+        """
+    )
+
+    # Seed built-in configurable AI agent profiles (idempotent)
+    now = _now()
+    builtins = [
+        ("antigravity", "Google Antigravity", "Google", "", "Autonomous coding agent IDE & workspace.", "Multi-step autonomous edits, testing, planning.", "Quota-limited per week.", "Feature builds, refactors, full-stack milestones", "Work autonomously through prioritized milestones, run automated tests after changes, and keep explanations concise.", 16000),
+        ("hermes", "Hermes Agent", "Custom", "", "Structured local/autonomous engineering agent.", "Disciplined verification and convention adherence.", "Depends on configured model.", "Targeted fixes, code review, verification", "Follow repository conventions strictly, verify each change with targeted checks, and report concrete outcomes clearly.", 12000),
+        ("chatgpt", "ChatGPT", "OpenAI", "", "General-purpose reasoning & code assistant.", "Broad explanations, debugging, architecture review.", "No direct local filesystem access unless integrated.", "Design review, debugging, docs, snippets", "Provide structured, copy-ready guidance and code changes tailored to the exact stack and constraints listed below.", 12000),
+        ("claude", "Claude", "Anthropic", "", "Long-context coding and analysis assistant.", "Clear refactoring, long-context reasoning.", "Rate/usage caps apply per plan.", "Refactoring, architecture review, docs", "Be precise, avoid unnecessary rewrites, preserve existing interfaces, and explain tradeoffs briefly.", 20000),
+        ("codex", "Codex", "OpenAI", "", "Dedicated coding agent for repository tasks.", "Focused patches, test generation.", "Needs clear acceptance criteria.", "Bug fixes, tests, focused PRs", "Make minimal targeted patches matching repository style and include concise verification notes.", 12000),
+        ("gemini", "Gemini", "Google", "", "Multimodal and large-context AI assistant.", "Large context, rapid exploration.", "Manual copy/paste unless using IDE.", "Research, planning, code analysis", "Keep answers grounded in the supplied context; never assume unprovided file contents.", 16000),
+        ("generic", "Generic Coding Agent", "Custom", "", "Fallback profile for any coding assistant.", "Portable template.", "None.", "Any development task", "Inspect project structure carefully, preserve existing functionality, and avoid unnecessary dependencies.", 12000),
+    ]
+    for row in builtins:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO agent_profiles
+                (id, display_name, provider, model, description, strengths, limitations, preferred_tasks, instructions, context_budget, is_builtin, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (*row, now),
+        )
+
+
 MIGRATIONS = [
     (1, "Baseline v1.0 schema", _migration_1),
     (2, "DevDesk v2.0 schema expansion", _migration_2),
+    (3, "DevDesk v3.0 Personal Developer OS schema", _migration_3),
 ]
 
 

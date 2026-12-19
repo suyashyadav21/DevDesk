@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.0.0 — 2026-12-20
+
+### Added
+- **Versioned SQLite Migration v3** (`backend/migrations.py`): Adds `agent_profiles` (7 seeded built-ins), `agent_tasks`, `ai_quotas`, `ai_quota_snapshots`, `knowledge_entries`, `snippets`, `journal_entries`, `workspaces`, Kanban `board_status` on `tasks`, and `start_date`/`completed_date` on `milestones`.
+- **AI Agent Management Center** (`frontend/js/views/ai_agents.js`): Configurable profiles (Google Antigravity, Hermes Agent, ChatGPT, Claude, Codex, Gemini, Generic) and manual user-controlled Agent Task Tracker.
+- **AI Usage & Quota Tracker** (`frontend/js/views/ai_quotas.js`): 100% manual quota tracking, remaining progress bars, reset countdowns, low-quota alerts, and usage snapshots.
+- **Developer Knowledge Base** (`frontend/js/views/knowledge.js`): Categories, tags, pinned entries, safe Markdown preview, search, and copy.
+- **Developer Snippet Vault** (`frontend/js/views/snippets.js`): Copy-only code snippet library supporting 14 languages with safe lightweight local syntax highlighting.
+- **Development Journal** (`frontend/js/views/journal.js`): Daily logs, tags, search, and deterministic weekly progress summary export.
+- **Safe Workspace Launcher** (`backend/launcher.py`, `frontend/js/views/launcher.js`): Allowlisted Explorer, PowerShell, and detected editor launch profiles.
+- **Environment Inspector** (`backend/env_inspector.py`, `frontend/js/views/environment.js`): Read-only PATH tool inspection (16 tools) with bounded timeouts and caching.
+- **Dependency Intelligence** (`backend/deps_inspector.py`, `frontend/js/views/dependencies.js`): Static manifest and lockfile parsing (`requirements.txt`, `pyproject.toml` via stdlib `tomllib`, `package.json`, `Cargo.toml`, `pubspec.yaml`, Gradle).
+- **Kanban Backend Support**: `board_status` (`backlog`, `todo`, `in_progress`, `review`, `completed`) on tasks.
+
+### Performance
+- **Non-blocking GPU sampling**: Moved `nvidia-smi` polling into a background daemon thread so `/api/system` returns cached GPU metrics immediately without blocking the HTTP server.
+
 ## v2.1.0 — 2026-12-20
 
 ### Fixed

@@ -19,7 +19,7 @@ from typing import Any
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _last_cpu_sample: tuple[int, int, int] | None = None
 _last_proc_sample: tuple[float, float] | None = None
-_gpu_cache: dict[str, Any] = {"ts": 0.0, "data": None}
+_gpu_cache: dict[str, Any] = {"ts": 0.0, "data": None, "refreshing": False}
 _hw_info_cache: dict[str, Any] | None = None
 
 
@@ -207,53 +207,57 @@ def _get_process_cpu_percent() -> float | None:
     return round(max(0.0, min(100.0, pct)), 2)
 
 
-def _get_nvidia_gpu() -> dict[str, Any] | None:
-    now = time.time()
-    if now - _gpu_cache["ts"] < 4.0:
-        return _gpu_cache["data"]
+def _refresh_gpu_background() -> None:
+    import threading
 
-    exe = shutil.which("nvidia-smi")
-    if not exe:
-        _gpu_cache.update({"ts": now, "data": None})
-        return None
-    try:
-        proc = subprocess.run(
-            [
-                exe,
-                "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-                "--format=csv,noheader,nounits",
-            ],
-            shell=False,
-            capture_output=True,
-            text=True,
-            timeout=2,
-            creationflags=CREATE_NO_WINDOW,
-        )
-        if proc.returncode != 0 or not proc.stdout.strip():
+    def worker() -> None:
+        try:
+            exe = shutil.which("nvidia-smi")
+            if not exe:
+                _gpu_cache.update({"ts": time.time(), "data": None})
+                return
+            proc = subprocess.run(
+                [exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"],
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=2,
+                creationflags=CREATE_NO_WINDOW,
+            )
             data = None
-        else:
-            line = proc.stdout.strip().splitlines()[0]
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) >= 4:
-                temp_val = None
-                if len(parts) >= 5:
-                    try:
-                        temp_val = float(parts[4])
-                    except ValueError:
-                        temp_val = None
-                data = {
-                    "name": parts[0],
-                    "utilization_percent": float(parts[1]),
-                    "memory_used_mb": float(parts[2]),
-                    "memory_total_mb": float(parts[3]),
-                    "temperature_c": temp_val,
-                }
-            else:
-                data = None
-    except Exception:
-        data = None
-    _gpu_cache.update({"ts": now, "data": data})
-    return data
+            if proc.returncode == 0 and proc.stdout.strip():
+                parts = [p.strip() for p in proc.stdout.strip().splitlines()[0].split(",")]
+                if len(parts) >= 4:
+                    temp_val = None
+                    if len(parts) >= 5:
+                        try:
+                            temp_val = float(parts[4])
+                        except ValueError:
+                            temp_val = None
+                    data = {
+                        "name": parts[0],
+                        "utilization_percent": float(parts[1]),
+                        "memory_used_mb": float(parts[2]),
+                        "memory_total_mb": float(parts[3]),
+                        "temperature_c": temp_val,
+                    }
+            _gpu_cache.update({"ts": time.time(), "data": data})
+        except Exception:
+            _gpu_cache.update({"ts": time.time(), "data": None})
+        finally:
+            _gpu_cache["refreshing"] = False
+
+    if not _gpu_cache.get("refreshing"):
+        _gpu_cache["refreshing"] = True
+        threading.Thread(target=worker, daemon=True).start()
+
+
+def _get_nvidia_gpu() -> dict[str, Any] | None:
+    """Return cached GPU metrics immediately; refresh in background if stale."""
+    now = time.time()
+    if now - _gpu_cache["ts"] >= 4.0:
+        _refresh_gpu_background()
+    return _gpu_cache["data"]
 
 
 def get_system_snapshot(drive_path: str = "C:\\", *, include_gpu: bool = True) -> dict[str, Any]:

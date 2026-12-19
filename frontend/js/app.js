@@ -7,17 +7,25 @@ import { icon } from "./icons.js";
 import { openPalette } from "./palette.js";
 import { applyAppearance, navigate, parseHash, state } from "./state.js";
 import { closeModal, escapeHtml, formatDuration, openContextMenu, openModal, setWorkspaceStatus, toast } from "./ui.js";
+import { renderAiAgents } from "./views/ai_agents.js";
 import { renderAiHandoff } from "./views/ai_handoff.js";
+import { renderAiQuotas } from "./views/ai_quotas.js";
 import { renderAnalytics } from "./views/analytics.js";
 import { renderCommandVault } from "./views/command_vault.js";
+import { renderDependencies } from "./views/dependencies.js";
+import { renderEnvironment } from "./views/environment.js";
 import { renderFocus } from "./views/focus.js";
 import { renderGitActivity } from "./views/git_activity.js";
+import { renderJournal } from "./views/journal.js";
+import { renderKnowledge } from "./views/knowledge.js";
+import { renderLauncher } from "./views/launcher.js";
 import { renderNotesTasks } from "./views/notes_tasks.js";
 import { renderOverview } from "./views/overview.js";
 import { renderPortfolio } from "./views/portfolio.js";
 import { renderProjectDetail } from "./views/project_detail.js";
 import { renderProjects } from "./views/projects.js";
 import { renderSettings } from "./views/settings.js";
+import { renderSnippets } from "./views/snippets.js";
 import { renderStorage } from "./views/storage.js";
 import { renderSystem } from "./views/system.js";
 
@@ -25,18 +33,36 @@ const NAV_GROUPS = [
   {
     label: "Workspace",
     items: [
-      { id: "overview", label: "Overview", href: "#/overview", icon: "overview" },
+      { id: "overview", label: "Command Center", href: "#/overview", icon: "overview" },
       { id: "projects", label: "Projects", href: "#/projects", icon: "projects" },
       { id: "git-activity", label: "Git Intelligence", href: "#/git-activity", icon: "git" },
-      { id: "notes-tasks", label: "Notes & Tasks", href: "#/notes-tasks", icon: "tasks" },
-      { id: "command-vault", label: "Command Vault", href: "#/command-vault", icon: "terminal" },
+      { id: "notes-tasks", label: "Tasks & Kanban", href: "#/notes-tasks", icon: "tasks" },
+      { id: "launcher", label: "Launcher", href: "#/launcher", icon: "play" },
+    ],
+  },
+  {
+    label: "AI Workflows",
+    items: [
+      { id: "ai-handoff", label: "Handoff Center", href: "#/ai-handoff", icon: "sparkles" },
+      { id: "ai-agents", label: "AI Agents", href: "#/ai-agents", icon: "cpu" },
+      { id: "ai-quotas", label: "AI Quotas", href: "#/ai-quotas", icon: "barChart" },
+    ],
+  },
+  {
+    label: "Knowledge",
+    items: [
+      { id: "knowledge", label: "Knowledge Base", href: "#/knowledge", icon: "fileText" },
+      { id: "snippets", label: "Snippet Vault", href: "#/snippets", icon: "terminal" },
+      { id: "command-vault", label: "Command Vault", href: "#/command-vault", icon: "copy" },
+      { id: "journal", label: "Dev Journal", href: "#/journal", icon: "flag" },
     ],
   },
   {
     label: "Intelligence",
     items: [
-      { id: "ai-handoff", label: "AI Handoff", href: "#/ai-handoff", icon: "sparkles" },
       { id: "focus", label: "Focus Mode", href: "#/focus", icon: "clock" },
+      { id: "dependencies", label: "Dependencies", href: "#/dependencies", icon: "database" },
+      { id: "environment", label: "Environment", href: "#/environment", icon: "settings" },
       { id: "portfolio", label: "Portfolio Studio", href: "#/portfolio", icon: "briefcase" },
       { id: "analytics", label: "Analytics", href: "#/analytics", icon: "barChart" },
     ],
@@ -277,12 +303,20 @@ async function renderCurrentRoute() {
   root.style.animation = "";
 
   const labelMap = {
-    overview: "Overview",
+    overview: "Command Center",
     projects: "Projects",
     "git-activity": "Git Intelligence",
     "command-vault": "Command Vault",
-    "notes-tasks": "Notes & Tasks",
+    snippets: "Snippet Vault",
+    knowledge: "Knowledge Base",
+    journal: "Development Journal",
+    "notes-tasks": "Tasks & Kanban",
     "ai-handoff": "AI Handoff Center",
+    "ai-agents": "AI Agents",
+    "ai-quotas": "AI Quotas",
+    launcher: "Workspace Launcher",
+    environment: "Environment Inspector",
+    dependencies: "Dependency Intelligence",
     focus: "Focus Mode",
     storage: "Storage Intelligence",
     system: "System Monitor",
@@ -291,7 +325,7 @@ async function renderCurrentRoute() {
     settings: "Settings",
   };
   if (state.route.view !== "project") {
-    setBreadcrumbs([{ label: "DevDesk", href: "#/overview" }, { label: labelMap[state.route.view] || "Overview" }]);
+    setBreadcrumbs([{ label: "DevDesk", href: "#/overview" }, { label: labelMap[state.route.view] || "Command Center" }]);
   }
 
   switch (state.route.view) {
@@ -300,8 +334,16 @@ async function renderCurrentRoute() {
     case "project": await renderProjectDetail(root, state.route.param, hooks); break;
     case "git-activity": await renderGitActivity(root, hooks); break;
     case "command-vault": await renderCommandVault(root, hooks); break;
+    case "snippets": await renderSnippets(root); break;
+    case "knowledge": await renderKnowledge(root); break;
+    case "journal": await renderJournal(root); break;
     case "notes-tasks": await renderNotesTasks(root, hooks); break;
     case "ai-handoff": await renderAiHandoff(root, state.route.param); break;
+    case "ai-agents": await renderAiAgents(root); break;
+    case "ai-quotas": await renderAiQuotas(root); break;
+    case "launcher": await renderLauncher(root); break;
+    case "environment": await renderEnvironment(root); break;
+    case "dependencies": await renderDependencies(root); break;
     case "focus": await renderFocus(root, hooks); break;
     case "storage": await renderStorage(root); break;
     case "system": await renderSystem(root); break;
