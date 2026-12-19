@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="devdesk-csrf" content="__DEVDESK_CSRF__" />
+  <title>DevDesk — Developer Operating Center</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="stylesheet" href="/styles/tokens.css" />
+  <link rel="stylesheet" href="/styles/layout.css" />
+  <link rel="stylesheet" href="/styles/components.css" />
+  <link rel="stylesheet" href="/styles/views.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-header">
+        <a href="#/overview" class="brand" aria-label="DevDesk Home">
+          <img src="/assets/favicon.svg" alt="" class="brand-mark" />
+          <span class="brand-text">DevDesk</span>
+        </a>
+        <button id="sidebarToggleBtn" class="sidebar-collapse-btn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar"></button>
+      </div>
+      <nav id="sidebarNav" class="sidebar-nav"></nav>
+      <div class="sidebar-footer">
+        <div id="workspaceStatus" class="workspace-status" title="Local workspace status">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="statusText" class="workspace-status-text">Local · Ready</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div id="breadcrumbs" class="breadcrumbs" aria-label="Breadcrumb"></div>
+        <div class="topbar-actions">
+          <button id="activeFocusPill" class="badge badge-accent" type="button" style="display:none;cursor:pointer;height:28px;padding:0 10px" title="Active Focus Session"></button>
+          <button id="cmdPaletteBtn" class="cmd-trigger" type="button" aria-label="Open universal search">
+            <span id="cmdTriggerIcon"></span>
+            <span class="cmd-label">Search workspace…</span>
+            <span class="kbd">Ctrl+K</span>
+          </button>
+          <button id="quickCreateBtn" class="btn btn-ghost btn-icon" type="button" title="Quick create" aria-label="Quick create"></button>
+          <button id="notifBtn" class="btn btn-ghost btn-icon" type="button" title="Notifications" aria-label="Notifications" style="position:relative"></button>
+          <button id="refreshAllBtn" class="btn btn-ghost btn-icon" type="button" title="Refresh Git status" aria-label="Refresh Git status"></button>
+          <button id="themeCycleBtn" class="btn btn-ghost btn-icon" type="button" title="Cycle theme" aria-label="Cycle theme"></button>
+        </div>
+      </header>
+
+      <main id="mainScroll" class="content-scroll">
+        <div id="viewRoot" class="content-inner"></div>
+      </main>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="paletteRoot"></div>
+  <div id="contextMenuRoot"></div>
+  <div id="toastRoot" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

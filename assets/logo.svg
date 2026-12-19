@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 40" fill="none">
+  <g>
+    <rect x="2" y="4" width="32" height="32" rx="8" fill="#121217"/>
+    <rect x="2.75" y="4.75" width="30.5" height="30.5" rx="7.25" stroke="#27272F" stroke-width="1.5"/>
+    <path d="M11.5 14.5H17C20.59 14.5 23.5 16.962 23.5 20C23.5 23.038 20.59 25.5 17 25.5H11.5V14.5Z" stroke="#818CF8" stroke-width="2.1" stroke-linejoin="round"/>
+    <path d="M15 17.75L17.75 20L15 22.25" stroke="#F4F4F5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="25.25" cy="13.25" r="2" fill="#34D399"/>
+  </g>
+  <text x="44" y="26" fill="#F4F4F5" font-family="Inter, Segoe UI Variable, Segoe UI, system-ui, sans-serif" font-size="18" font-weight="600" letter-spacing="-0.025em">DevDesk</text>
+</svg>

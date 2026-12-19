@@ -1,0 +1,15 @@
+# DevDesk runtime & local artifacts
+data/
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

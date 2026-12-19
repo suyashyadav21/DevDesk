@@ -1,0 +1,313 @@
+"""Automated unittest suite for DevDesk v2.0 backend, migrations, security, and API."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from backend.backup import create_sqlite_backup, validate_import_payload
+from backend.context_gen import build_directory_tree, generate_ai_context
+from backend.db import Database
+from backend.discovery import detect_stack, discover_git_repositories
+from backend.git_service import get_repo_status_uncached
+from backend.handoff import generate_handoff_prompt
+from backend.intelligence import build_portfolio_templates, inspect_project_intelligence
+from backend.jobs import JobManager
+from backend.security import (
+    SecurityError,
+    is_allowed_origin,
+    is_path_within,
+    is_sensitive_filename,
+    redact_remote_url,
+    validate_directory_path,
+    validate_hex_color,
+)
+from backend.server import create_server
+from backend.storage import scan_projects_storage
+from backend.sysmon import get_system_snapshot
+
+
+def _init_temp_repo(path: Path, *, with_commit: bool = True, dirty: bool = False) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init"], cwd=str(path), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@devdesk.local"], cwd=str(path), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "DevDesk Test"], cwd=str(path), check=True, capture_output=True)
+    (path / "README.md").write_text("# Sample Project\n\n## Installation\nRun it.\n", encoding="utf-8")
+    (path / "LICENSE").write_text("MIT", encoding="utf-8")
+    (path / "pyproject.toml").write_text('[project]\nname = "sample"\ndependencies = ["fastapi"]\n', encoding="utf-8")
+    (path / "tests").mkdir(exist_ok=True)
+    if with_commit:
+        subprocess.run(["git", "add", "."], cwd=str(path), check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "Initial commit"], cwd=str(path), check=True, capture_output=True)
+    if dirty:
+        (path / "untracked.txt").write_text("draft", encoding="utf-8")
+        (path / "README.md").write_text("# Sample Project\n\nModified.", encoding="utf-8")
+
+
+class SecurityTests(unittest.TestCase):
+    def test_redact_remote_url(self) -> None:
+        self.assertEqual(redact_remote_url("https://user:supersecret@github.com/org/repo.git"), "https://***@github.com/org/repo.git")
+        self.assertEqual(redact_remote_url("https://github.com/org/repo.git?token=abc123"), "https://github.com/org/repo.git")
+        self.assertEqual(redact_remote_url("git@github.com:org/repo.git"), "git@github.com:org/repo.git")
+
+    def test_sensitive_filename_detection(self) -> None:
+        for name in (".env", ".env.local", "credentials.json", "id_rsa", "server.key", "cert.pem"):
+            self.assertTrue(is_sensitive_filename(name))
+        for name in ("README.md", "app.py", "index.html", "tokens.css"):
+            self.assertFalse(is_sensitive_filename(name))
+
+    def test_path_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            child = root / "child"
+            child.mkdir()
+            self.assertTrue(is_path_within(child, root))
+            self.assertEqual(validate_directory_path(str(child), allowed_roots=[root]), child.resolve())
+            with self.assertRaises(SecurityError):
+                validate_directory_path(str(root.parent), allowed_roots=[root])
+            with self.assertRaises(SecurityError):
+                validate_directory_path("C:\\bad\x00path", must_exist=False)
+
+    def test_origin_and_hex_validation(self) -> None:
+        self.assertTrue(is_allowed_origin("http://127.0.0.1:4173", 4173))
+        self.assertFalse(is_allowed_origin("https://evil.example.com", 4173))
+        self.assertEqual(validate_hex_color("#38bdf8"), "#38BDF8")
+        self.assertEqual(validate_hex_color("invalid"), "#818CF8")
+
+
+class MigrationAndPreservationTests(unittest.TestCase):
+    def test_migrate_real_v1_backup_copy(self) -> None:
+        backup_src = Path("data/backups/devdesk-pre-v2-backup.db")
+        if not backup_src.exists():
+            self.skipTest("v1 backup fixture not present")
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_db = Path(tmp) / "migrated.db"
+            shutil.copy2(backup_src, copy_db)
+            src_conn = sqlite3.connect(str(backup_src))
+            before_projects = src_conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+            before_commands = src_conn.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+            src_conn.close()
+
+            db = Database(copy_db)
+            self.assertEqual(db.schema_version(), 2)
+            self.assertEqual(len(db.list_projects()), before_projects)
+            self.assertEqual(len(db.list_commands()), before_commands)
+            # Re-running initialization is idempotent
+            db2 = Database(copy_db)
+            self.assertEqual(db2.migrations_applied, [])
+
+
+class DiscoveryGitAndStorageTests(unittest.TestCase):
+    def test_discover_git_and_intelligence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_clean = root / "alpha"
+            repo_dirty = root / "beta"
+            (root / "plain_folder").mkdir()
+            _init_temp_repo(repo_clean)
+            _init_temp_repo(repo_dirty, dirty=True)
+
+            found = discover_git_repositories(str(root))
+            self.assertEqual([r["name"] for r in found], ["alpha", "beta"])
+            langs, fws = detect_stack(repo_clean)
+            self.assertIn("Python", langs)
+            self.assertIn("FastAPI", fws)
+
+            st_clean = get_repo_status_uncached(str(repo_clean))
+            self.assertTrue(st_clean["is_git"])
+            self.assertFalse(st_clean["needs_attention"])
+            self.assertIsNotNone(st_clean["inactivity_days"])
+
+            st_dirty = get_repo_status_uncached(str(repo_dirty))
+            self.assertTrue(st_dirty["needs_attention"])
+
+            intel = inspect_project_intelligence({"name": "alpha", "path": str(repo_clean), "description": "Demo"}, st_clean)
+            self.assertTrue(intel["checks"]["readme"])
+            self.assertTrue(intel["checks"]["license"])
+            self.assertTrue(intel["checks"]["tests_dir"])
+            tpls = build_portfolio_templates({"name": "alpha", "objective": "Test"}, {}, intel)
+            self.assertIn("alpha", tpls["github_description"])
+
+    def test_storage_scan_avoids_double_counting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "web"
+            nm = proj / "node_modules"
+            nested_nm = nm / "pkg" / "node_modules"
+            nested_nm.mkdir(parents=True)
+            (nm / "a.js").write_bytes(b"x" * 100)
+            (nested_nm / "b.js").write_bytes(b"y" * 50)
+            res = scan_projects_storage([{"id": 1, "name": "web", "path": str(proj)}])
+            # Nested node_modules must NOT be reported separately (no double counting)
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0]["artifact_name"], "node_modules")
+            self.assertEqual(res[0]["size_bytes"], 150)
+
+    def test_system_monitor_snapshot(self) -> None:
+        snap = get_system_snapshot("C:\\")
+        self.assertIn("memory", snap)
+        self.assertIn("disk", snap)
+        self.assertIn("timestamp", snap)
+
+
+class HandoffAndJobsTests(unittest.TestCase):
+    def test_handoff_compression_and_exclusions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "h_repo"
+            _init_temp_repo(repo)
+            (repo / ".env").write_text("API_SECRET=ULTRA_SECRET", encoding="utf-8")
+            (repo / "src").mkdir()
+            (repo / "src" / "secret_code.py").write_text("DO_NOT_LEAK = 42", encoding="utf-8")
+
+            res = generate_handoff_prompt(
+                project={
+                    "name": "h_repo",
+                    "path": str(repo),
+                    "constraints": "Zero external dependencies.",
+                    "next_step": "Finish verification.",
+                    "notes": "X" * 3000,
+                },
+                git_status=get_repo_status_uncached(str(repo)),
+                tasks=[{"title": "Add unit tests", "priority": "high", "status": "pending"}],
+                agent_profile="antigravity",
+                handoff_type="feature",
+                compression_mode="concise",
+                max_chars=2500,
+            )
+            md = res["markdown"]
+            self.assertLessEqual(len(md), 2600)
+            self.assertIn("Zero external dependencies.", md)
+            self.assertIn("Finish verification.", md)
+            self.assertNotIn("ULTRA_SECRET", md)
+            self.assertNotIn("DO_NOT_LEAK", md)
+
+    def test_job_manager_dedup_and_cancel(self) -> None:
+        jm = JobManager(max_workers=2)
+        try:
+            def slow(progress_cb, cancel_event):
+                for i in range(10):
+                    if cancel_event.is_set():
+                        return "cancelled"
+                    progress_cb(i / 10, "working")
+                    time.sleep(0.05)
+                return "ok"
+
+            j1, created1 = jm.submit(kind="test", label="Slow", key="same_key", fn=slow)
+            j2, created2 = jm.submit(kind="test", label="Slow", key="same_key", fn=slow)
+            self.assertTrue(created1)
+            self.assertFalse(created2)
+            self.assertEqual(j1["id"], j2["id"])
+            self.assertTrue(jm.cancel(j1["id"]))
+        finally:
+            jm.shutdown()
+
+
+class BackupAndApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmp.name)
+        self.db_path = self.tmp_path / "test.db"
+        self.bkp_dir = self.tmp_path / "backups"
+        self.repo_path = self.tmp_path / "demo_repo"
+        _init_temp_repo(self.repo_path)
+
+        self.server = create_server("127.0.0.1", 0, db_path=self.db_path, backup_dir=self.bkp_dir)
+        self.port = self.server.server_port
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.csrf = self.server.csrf_token
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.server.jobs.shutdown()
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def _req(self, method: str, path: str, body: dict | None = None, *, include_csrf: bool = True, origin: str | None = None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Accept": "application/json"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        if include_csrf and method != "GET":
+            headers["X-DevDesk-CSRF"] = self.csrf
+        if origin:
+            headers["Origin"] = origin
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+
+    def test_csrf_and_origin_enforcement(self) -> None:
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req("POST", "/api/commands", {"name": "X", "command": "echo x"}, include_csrf=False)
+        self.assertEqual(ctx.exception.code, 403)
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req("GET", "/api/health", origin="https://malicious.example")
+        self.assertEqual(ctx.exception.code, 403)
+
+    def test_static_traversal_blocked(self) -> None:
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(f"{self.base_url}/../backend/config.py", timeout=5)
+        self.assertEqual(ctx.exception.code, 404)
+
+    def test_v2_workflows_end_to_end(self) -> None:
+        _, health = self._req("GET", "/api/health")
+        self.assertEqual(health["version"], "2.0.0")
+        self.assertEqual(health["schema_version"], 2)
+
+        # Add project
+        st, pr = self._req("POST", "/api/projects", {"path": str(self.repo_path), "name": "Demo"})
+        self.assertEqual(st, 201)
+        pid = pr["project"]["id"]
+
+        # Create milestone & linked task
+        st, ms = self._req("POST", "/api/milestones", {"project_id": pid, "title": "MVP"})
+        self.assertEqual(st, 201)
+        mid = ms["milestone"]["id"]
+        st, tk = self._req("POST", "/api/tasks", {"project_id": pid, "title": "Ship", "priority": "high", "milestone_id": mid})
+        tid = tk["task"]["id"]
+        self._req("PATCH", f"/api/tasks/{tid}", {"status": "completed"})
+        _, ms_list = self._req("GET", f"/api/milestones?project_id={pid}")
+        self.assertEqual(ms_list["milestones"][0]["progress_pct"], 100)
+
+        # Focus session lifecycle
+        st, sess = self._req("POST", "/api/sessions/start", {"project_id": pid, "objective": "Code", "mode": "stopwatch"})
+        self.assertEqual(st, 201)
+        sid = sess["session"]["id"]
+        self._req("POST", f"/api/sessions/{sid}/pause", {})
+        self._req("POST", f"/api/sessions/{sid}/resume", {})
+        self._req("POST", f"/api/sessions/{sid}/finish", {"notes": "Done"})
+
+        # Handoff generate + history + report import
+        st, hf = self._req("POST", "/api/handoffs/generate", {"project_id": pid, "agent_profile": "antigravity", "handoff_type": "review", "save_history": True})
+        self.assertEqual(st, 200)
+        hid = hf["history_item"]["id"]
+        st, hr = self._req("PATCH", f"/api/handoffs/history/{hid}", {"agent_report": "All good", "test_results_note": "Passed"})
+        self.assertEqual(hr["history_item"]["test_results_note"], "Passed")
+
+        # Universal search
+        _, sr = self._req("GET", "/api/search?q=Demo")
+        self.assertTrue(any(r["kind"] == "project" for r in sr["results"]))
+
+        # Analytics & Backup
+        _, an = self._req("GET", "/api/analytics")
+        self.assertEqual(an["projects_total"], 1)
+        st, bkp = self._req("POST", "/api/backups", {})
+        self.assertEqual(st, 201)
+        self.assertTrue(Path(bkp["backup"]["path"]).exists())
+
+        # Backup import validation rejects malformed payloads
+        with self.assertRaises(ValueError):
+            validate_import_payload({"bad": "data"})
+
+
+if __name__ == "__main__":
+    unittest.main()
