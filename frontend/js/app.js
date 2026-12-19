@@ -17,6 +17,7 @@ import { renderAnalytics } from "./views/analytics.js";
 import { renderCodeExplorer } from "./views/code_explorer.js";
 import { renderCommandVault } from "./views/command_vault.js";
 import { renderDependencies } from "./views/dependencies.js";
+import { renderDiagnostics } from "./views/diagnostics.js";
 import { renderEnvironment } from "./views/environment.js";
 import { renderFocus } from "./views/focus.js";
 import { renderGitActivity } from "./views/git_activity.js";
@@ -82,6 +83,7 @@ const NAV_GROUPS = [
     items: [
       { id: "storage", label: "Storage", href: "#/storage", icon: "hardDrive" },
       { id: "system", label: "System Monitor", href: "#/system", icon: "cpu" },
+      { id: "diagnostics", label: "Diagnostics", href: "#/diagnostics", icon: "check" },
       { id: "settings", label: "Settings", href: "#/settings", icon: "settings" },
     ],
   },
@@ -305,6 +307,7 @@ const hooks = {
 
 async function renderCurrentRoute() {
   state.route = parseHash();
+  try { localStorage.setItem("devdesk_last_route", window.location.hash || "#/overview"); } catch { /* ignore */ }
   renderSidebar();
   const root = document.getElementById("viewRoot");
   if (!root) return;
@@ -335,6 +338,7 @@ async function renderCurrentRoute() {
     focus: "Focus Mode",
     storage: "Storage Intelligence",
     system: "System Monitor",
+    diagnostics: "Diagnostics & Maintenance",
     portfolio: "Portfolio Studio",
     analytics: "Analytics",
     settings: "Settings",
@@ -367,6 +371,7 @@ async function renderCurrentRoute() {
     case "focus": await renderFocus(root, hooks); break;
     case "storage": await renderStorage(root); break;
     case "system": await renderSystem(root); break;
+    case "diagnostics": await renderDiagnostics(root); break;
     case "portfolio": await renderPortfolio(root, state.route.param); break;
     case "analytics": await renderAnalytics(root); break;
     case "settings": await renderSettings(root, hooks); break;
@@ -379,6 +384,12 @@ async function bootstrap() {
   setWorkspaceStatus("syncing", "Loading…");
   try {
     await reloadBootstrap();
+    if (!window.location.hash && state.settings.startup_mode !== "overview") {
+      const saved = localStorage.getItem("devdesk_last_route");
+      if (saved && saved.startsWith("#/")) {
+        window.location.hash = saved;
+      }
+    }
   } catch (err) {
     setWorkspaceStatus("offline", "Backend error");
     toast(`Failed to initialize DevDesk: ${err.message}`, "error");

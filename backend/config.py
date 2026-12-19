@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "DevDesk"
-APP_VERSION = "3.5.0"
+APP_VERSION = "3.6.0"
 SCHEMA_VERSION = 5
 HOST = "127.0.0.1"
 DEFAULT_PORT = 4173
@@ -60,6 +60,7 @@ DEFAULT_SETTINGS = {
     "break_duration_min": 5,
     "focus_sound": True,
     "backup_retention_count": 10,
+    "startup_mode": "restore",
     "dashboard_widgets": DEFAULT_DASHBOARD_WIDGETS,
     "dashboard_widget_order": DEFAULT_DASHBOARD_WIDGET_ORDER,
 }

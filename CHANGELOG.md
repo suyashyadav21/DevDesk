@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.6.0 — 2026-12-20
+
+### Added
+- **Single-Instance Windows Desktop Integration** (`backend/instance.py`, `backend/__main__.py`): Verifies existing DevDesk instances via `/api/health`, reuses active endpoints safely, recovers cleanly from stale lock metadata, and waits for server readiness before opening the browser/app window.
+- **Optional User-Controlled Shortcuts** (`tools/create_shortcut.ps1`, `tools/remove_shortcut.ps1`): Creates/removes Desktop and Start Menu shortcuts with no admin privileges or registry changes.
+- **Workspace Session & Draft Recovery** (`frontend/js/drafts.js`, `frontend/js/app.js`): Persists last visited route (honoring `startup_mode`: `restore` / `overview`) and provides reusable debounced local draft persistence.
+- **Diagnostics & Maintenance Center** (`backend/diagnostics.py`, `frontend/js/views/diagnostics.js`): Runs `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, required-file, data-dir, disk-space, and backup availability checks; generates a redacted local diagnostic report; provides backup verification, cache clearing, open-data-dir, and session-reset controls.
+
 ## v3.5.0 — 2026-12-20
 
 ### Added

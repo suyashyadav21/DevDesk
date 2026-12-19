@@ -1,4 +1,4 @@
-"""Entry point to launch DevDesk locally in standalone app window or default browser."""
+"""Entry point to launch DevDesk locally with single-instance management."""
 
 from __future__ import annotations
 
@@ -8,10 +8,17 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
 from .config import APP_NAME, APP_VERSION, DEFAULT_PORT, HOST, MAX_PORT_ATTEMPTS
+from .instance import (
+    clear_instance_file,
+    detect_existing_instance,
+    verify_devdesk_health,
+    write_instance_file,
+)
 from .server import create_server
 
 
@@ -54,6 +61,16 @@ def _open_window(url: str, *, app_mode: bool = False) -> None:
     webbrowser.open(url)
 
 
+def _wait_ready_and_open(port: int, url: str, *, app_mode: bool) -> None:
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        if verify_devdesk_health(port, timeout=0.4):
+            _open_window(url, app_mode=app_mode)
+            return
+        time.sleep(0.15)
+    _open_window(url, app_mode=app_mode)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=f"{APP_NAME} v{APP_VERSION} local developer operating center")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Starting localhost port")
@@ -61,8 +78,18 @@ def main() -> int:
     parser.add_argument("--app", action="store_true", help="Open in standalone Edge/Chrome app window if available")
     args = parser.parse_args()
 
+    # Reuse verified existing DevDesk instance instead of spawning duplicates
+    existing = detect_existing_instance()
+    if existing:
+        url = existing["url"]
+        print(f"  {APP_NAME} is already running at {url} (PID {existing.get('pid')}).")
+        if not args.no_browser:
+            _open_window(url, app_mode=args.app)
+        return 0
+
     server = find_available_server(args.port)
     url = f"http://{HOST}:{server.server_port}"
+    write_instance_file(server.server_port)
 
     try:
         discovered = server.ensure_initial_discovery()
@@ -76,13 +103,19 @@ def main() -> int:
     print("  Press Ctrl+C to stop.\n")
 
     if not args.no_browser:
-        threading.Timer(0.6, lambda: _open_window(url, app_mode=args.app)).start()
+        threading.Thread(
+            target=_wait_ready_and_open,
+            args=(server.server_port, url),
+            kwargs={"app_mode": args.app},
+            daemon=True,
+        ).start()
 
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down DevDesk...")
     finally:
+        clear_instance_file()
         server.jobs.shutdown()
         server.server_close()
     return 0

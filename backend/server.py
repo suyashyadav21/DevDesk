@@ -17,6 +17,7 @@ from .actions import open_in_explorer, open_in_powershell
 from .activity import aggregate_activity
 from .ai_center import AICenterRepository
 from .code_explorer import get_git_diff, list_directory, read_source_file, search_project_text
+from .diagnostics import run_diagnostics, verify_backup_file
 from .project_intel import build_project_intelligence
 from .studio import DOC_TYPES as STUDIO_DOC_TYPES, StudioRepository, generate_studio_document
 from .backup import (
@@ -875,6 +876,20 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, res)
             return
 
+        # ── DevDesk v3.6 Diagnostics & Maintenance ───────────────────────────
+        if path == "/api/diagnostics":
+            self._send_json(
+                HTTPStatus.OK,
+                run_diagnostics(
+                    db_path=self.server.db_path,
+                    backup_dir=self.server.backup_dir,
+                    port=self.server.server_port,
+                    started_at=self.server.started_at,
+                    db_schema_version=db.schema_version(),
+                ),
+            )
+            return
+
         if path == "/api/settings":
             self._send_json(
                 HTTPStatus.OK,
@@ -1242,6 +1257,31 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"ok": True, "projects": projects})
             return
 
+        if path == "/api/diagnostics/clear-cache":
+            self.server.git_cache.invalidate()
+            self._send_json(HTTPStatus.OK, {"ok": True})
+            return
+
+        if path == "/api/diagnostics/open-data":
+            try:
+                open_in_explorer(str(self.server.db_path.parent))
+                self._send_json(HTTPStatus.OK, {"ok": True})
+            except (SecurityError, OSError) as exc:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+
+        if path == "/api/diagnostics/verify-backup":
+            fn = str(body.get("filename") or "")
+            if not fn or "/" in fn or "\\" in fn or ".." in fn:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Invalid backup filename.")
+                return
+            target = (self.server.backup_dir / fn).resolve(strict=False)
+            if not is_path_within(target, self.server.backup_dir.resolve(strict=False)):
+                self._send_error_json(HTTPStatus.FORBIDDEN, "Path traversal blocked.")
+                return
+            self._send_json(HTTPStatus.OK, verify_backup_file(target))
+            return
+
         # ── DevDesk v3.0 POST Endpoints ──────────────────────────────────────
         v3 = self.server.v3
         if path == "/api/agents/profiles":
@@ -1541,6 +1581,8 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     pass
             if "density" in body and body["density"] in ("comfortable", "compact"):
                 clean["density"] = body["density"]
+            if "startup_mode" in body and body["startup_mode"] in ("restore", "overview"):
+                clean["startup_mode"] = body["startup_mode"]
             if "focus_sound" in body:
                 clean["focus_sound"] = bool(body["focus_sound"])
             if "sysmon_interval_sec" in body:

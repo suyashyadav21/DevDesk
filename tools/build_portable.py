@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-ARCHIVE = DIST / "DevDesk-v3.5.0-portable.zip"
+ARCHIVE = DIST / "DevDesk-v3.6.0-portable.zip"
 
 INCLUDE_DIRS = ("backend", "frontend", "assets", "docs")
 INCLUDE_FILES = ("run.bat", "README.md", "LICENSE", "CHANGELOG.md", "AGENTS.md")

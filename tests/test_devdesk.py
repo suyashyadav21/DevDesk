@@ -410,7 +410,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.5.0")
+        self.assertEqual(health["version"], "3.6.0")
         self.assertEqual(health["schema_version"], 5)
 
         # Add project
@@ -569,6 +569,34 @@ class StudioAndActivityTests(unittest.TestCase):
             self.assertEqual(res["summary"]["workflows"], 1)
             self.assertEqual(sum(1 for e in res["events"] if e["kind"] == "handoff"), 0)
             self.assertEqual(res["summary"]["drafts"], 1)
+
+
+class InstanceAndDiagnosticsTests(unittest.TestCase):
+    def test_stale_instance_recovery(self) -> None:
+        from backend.instance import detect_existing_instance, read_instance_file, write_instance_file, clear_instance_file
+        with tempfile.TemporaryDirectory() as tmp:
+            inst_file = Path(tmp) / "devdesk.instance.json"
+            write_instance_file(65431, path=inst_file)
+            self.assertEqual(read_instance_file(inst_file)["port"], 65431)
+            # No server running on 65431 — must recover safely & clear stale file
+            self.assertIsNone(detect_existing_instance(inst_file))
+            self.assertFalse(inst_file.exists())
+            clear_instance_file(inst_file)
+
+    def test_diagnostics_and_backup_verification(self) -> None:
+        from backend.backup import create_sqlite_backup
+        from backend.diagnostics import _redact_user_path, run_diagnostics, verify_backup_file
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "d.db"
+            bkp_dir = Path(tmp) / "backups"
+            Database(db_path)
+            bkp = create_sqlite_backup(db_path, bkp_dir, label="diag")
+            v = verify_backup_file(Path(bkp["path"]))
+            self.assertTrue(v["ok"])
+            rep = run_diagnostics(db_path=db_path, backup_dir=bkp_dir, port=4173, started_at=time.time(), db_schema_version=5)
+            self.assertTrue(all(c["ok"] for c in rep["checks"]))
+            self.assertIn("Diagnostic Report", rep["sanitized_report"])
+            self.assertIn("<user>", _redact_user_path(r"C:\Users\SomeRealUser\Projects"))
 
 
 if __name__ == "__main__":
