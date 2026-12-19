@@ -4,6 +4,7 @@
  */
 
 import { api } from "../api.js";
+import { clearDraft, loadDraft, saveDraft } from "../drafts.js";
 import { icon } from "../icons.js";
 import { navigate, state } from "../state.js";
 import { escapeHtml, formatRelativeTime, toast } from "../ui.js";
@@ -240,12 +241,29 @@ export async function renderNotesTasks(root, hooks) {
       hooks.updateSidebarBadges?.();
       draw();
     }));
+    root.querySelectorAll("[data-note-pid]").forEach((ta) => {
+      const pid = Number(ta.getAttribute("data-note-pid"));
+      const nKey = `note:${pid}`;
+      let nTimer = null;
+      const rec = loadDraft(nKey);
+      if (rec?.value && rec.value !== ta.value) {
+        const bar = document.createElement("div");
+        bar.className = "notice warning";
+        bar.style.cssText = "margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px";
+        bar.innerHTML = `<span>Recovered unsaved note draft</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" type="button" data-nr>Restore</button><button class="btn btn-sm" type="button" data-nd>Discard</button></span>`;
+        ta.parentElement?.insertBefore(bar, ta);
+        bar.querySelector("[data-nr]").addEventListener("click", () => { ta.value = rec.value; bar.remove(); });
+        bar.querySelector("[data-nd]").addEventListener("click", () => { clearDraft(nKey); bar.remove(); });
+      }
+      ta.addEventListener("input", () => { clearTimeout(nTimer); nTimer = setTimeout(() => saveDraft(nKey, ta.value), 400); });
+    });
     root.querySelectorAll("[data-save-note]").forEach((btn) => btn.addEventListener("click", async () => {
       const pid = Number(btn.getAttribute("data-save-note"));
       const textarea = root.querySelector(`[data-note-pid="${pid}"]`);
       const res = await api.patch(`/api/projects/${pid}`, { notes: textarea.value });
       const p = state.projects.find((x) => x.id === pid);
       if (p) Object.assign(p, res.project);
+      clearDraft(`note:${pid}`);
       toast("Notes saved", "success");
     }));
   };

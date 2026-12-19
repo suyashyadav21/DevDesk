@@ -3,6 +3,7 @@
  */
 
 import { api } from "../api.js";
+import { clearDraft, loadDraft, saveDraft } from "../drafts.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { closeModal, copyText, escapeHtml, formatRelativeTime, openModal, renderSafeMarkdown, toast } from "../ui.js";
@@ -24,24 +25,38 @@ export async function renderKnowledge(root) {
           <div class="field"><label class="field-label">Project</label><select id="kbProj" class="select"><option value="">Global</option>${state.projects.map((p) => `<option value="${p.id}" ${Number(existing?.project_id) === p.id ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}</select></div>
         </div>
         <div class="field"><label class="field-label">Tags (comma-separated)</label><input id="kbTags" class="input" value="${escapeHtml((existing?.tags || []).join(", "))}" /></div>
-        <div class="field"><label class="field-label">Content (Markdown)</label><textarea id="kbBody" class="textarea mono" style="min-height:180px;font-size:12px">${escapeHtml(existing?.content || "")}</textarea></div>
+        <div class="field"><label class="field-label">Content (Markdown)</label><div id="kbBodyRecover"></div><textarea id="kbBody" class="textarea mono" style="min-height:180px;font-size:12px">${escapeHtml(existing?.content || "")}</textarea></div>
         <label class="check-label"><input id="kbPin" type="checkbox" ${existing?.is_pinned ? "checked" : ""} />Pin entry</label>
       `,
       footerHtml: `<button class="btn" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="button" id="kbSave">${isEdit ? "Save Changes" : "Create Entry"}</button>`,
-      onMount: (m) => m.querySelector("#kbSave").addEventListener("click", async () => {
-        const payload = {
-          title: m.querySelector("#kbTitle").value.trim(),
-          category: m.querySelector("#kbCat").value,
-          project_id: m.querySelector("#kbProj").value || null,
-          tags: m.querySelector("#kbTags").value,
-          content: m.querySelector("#kbBody").value,
-          is_pinned: m.querySelector("#kbPin").checked,
-        };
-        if (!payload.title) return;
-        if (isEdit) await api.patch(`/api/knowledge/${existing.id}`, payload);
-        else await api.post("/api/knowledge", payload);
-        closeModal(); toast(isEdit ? "Entry updated" : "Entry created", "success"); draw();
-      }),
+      onMount: (m) => {
+        const kKey = `knowledge:${existing?.id || "new"}`;
+        const kTa = m.querySelector("#kbBody");
+        const kRec = loadDraft(kKey);
+        if (kRec?.value && kRec.value !== (existing?.content || "")) {
+          const recEl = m.querySelector("#kbBodyRecover");
+          recEl.innerHTML = `<div class="notice warning" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px"><span>Recovered unsaved draft</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" type="button" id="kbRestore">Restore</button><button class="btn btn-sm" type="button" id="kbDiscard">Discard</button></span></div>`;
+          recEl.querySelector("#kbRestore").addEventListener("click", () => { kTa.value = kRec.value; recEl.innerHTML = ""; });
+          recEl.querySelector("#kbDiscard").addEventListener("click", () => { clearDraft(kKey); recEl.innerHTML = ""; });
+        }
+        let kTimer = null;
+        kTa.addEventListener("input", () => { clearTimeout(kTimer); kTimer = setTimeout(() => saveDraft(kKey, kTa.value), 400); });
+        m.querySelector("#kbSave").addEventListener("click", async () => {
+          const payload = {
+            title: m.querySelector("#kbTitle").value.trim(),
+            category: m.querySelector("#kbCat").value,
+            project_id: m.querySelector("#kbProj").value || null,
+            tags: m.querySelector("#kbTags").value,
+            content: kTa.value,
+            is_pinned: m.querySelector("#kbPin").checked,
+          };
+          if (!payload.title) return;
+          if (isEdit) await api.patch(`/api/knowledge/${existing.id}`, payload);
+          else await api.post("/api/knowledge", payload);
+          clearDraft(kKey);
+          closeModal(); toast(isEdit ? "Entry updated" : "Entry created", "success"); draw();
+        });
+      },
     });
   };
 

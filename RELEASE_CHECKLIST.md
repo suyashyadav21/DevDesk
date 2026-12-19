@@ -1,4 +1,4 @@
-# DevDesk v3.8.0 — Release Acceptance Checklist
+# DevDesk v3.9.0 — Release Acceptance Checklist
 
 Clearly separates **automated verification**, **Windows process verification**, **actual browser verification**, and **user-acceptance checks**.
 
@@ -10,13 +10,18 @@ Clearly separates **automated verification**, **Windows process verification**, 
 - [x] **Git & filesystem security** — `core.fsmonitor=false`, `core.pager=cat`, `core.quotepath=false`, `diff.external=`, `gc.auto=0`, `--no-ext-diff`, `--no-textconv`; bounded stdout collection during `get_git_diff()`; sensitive-file diff filtering handles renamed files (`rename from`), quoted paths, and excluded parent directories (`test_git_diff_blocks_renamed_and_quoted_sensitive_files`); UNC/device/ADS/traversal/symlink/reparse rejection.
 - [x] **Frontend XSS safety audit** — `renderSafeMarkdown()` calls `escapeHtml()` before formatting and does not render raw HTML or `[text](url)` links.
 - [x] **JavaScript syntax check** — `node --check` passed on all ES modules under `frontend/js/`.
-- [x] **Portable archive cleanliness & clean launch** — `dist/DevDesk-v3.8.0-portable.zip` (79 files, 0 flagged entries) extracted to a temp directory containing spaces & Unicode (`DevDesk Portable Tést 3.8`) and launched cleanly against a fresh DB (schema v5, `index.html` served).
+- [x] **Protected milestone backup retention** (`backend/backup.py`, `frontend/js/views/settings.js`) — Automatic retention prunes only `rolling` backups; `pre-v*`, `milestone`, `protected`, and `baseline` backups are preserved (`test_backup_retention_protects_milestone_backups`).
+- [x] **Git subprocess pipe cleanup** (`backend/code_explorer.py`) — Capped stderr drain thread + `finally:` pipe close & reap; zero `ResourceWarning`s (`test_git_diff_closes_pipes_without_resource_warnings`).
+- [x] **Portable archive cleanliness, SHA-256 & dual clean launch** — `dist/DevDesk-v3.9.0-portable.zip` (85 files, `239,613` bytes, 0 flagged entries, SHA-256 sidecar verified). Launched cleanly from paths with spaces & Unicode against **both** a fresh DB and a disposable v3 DB copy (migrated to schema v5).
 
 ## 2. Draft Recovery Integration Coverage
 - [x] **Portfolio Studio Pro** (`frontend/js/views/portfolio.js`) — Wired `saveDraft`, `loadDraft`, `clearDraft` with debounced auto-save and non-destructive Restore/Discard recovery banner.
 - [x] **AI Handoff Center** (`frontend/js/views/ai_handoff.js`) — Wired `saveDraft`, `loadDraft`, `clearDraft` for manual prompt edits.
+- [x] **AI Workflow Center** (`frontend/js/views/ai_workflows.js`) — Prompt editor & completion report editor wired with Restore/Discard banners.
+- [x] **Knowledge Base** (`frontend/js/views/knowledge.js`) — Entry content wired with Restore/Discard banner.
+- [x] **Development Journal** (`frontend/js/views/journal.js`) — Daily work completed wired with Restore/Discard banner.
+- [x] **Project Notes** (`frontend/js/views/notes_tasks.js`) — Per-project note editor wired with Restore/Discard banner.
 - [x] **Diagnostics** (`frontend/js/views/diagnostics.js`) — Wired `clearAllRecoverySession()`.
-- [ ] **Remaining editors (optional future polish)** — AI Workflow completion report editor, Knowledge Base, Journal, Notes.
 
 ## 3. Manual / Actual Browser Acceptance Checklist (Pending User Verification)
 *No browser automation tooling was executed in this session.*

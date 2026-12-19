@@ -1,69 +1,102 @@
-# DevDesk v2.0 — Local Developer Operating Center
+# DevDesk
 
-DevDesk is a fast, local-first developer productivity workspace for Windows. It runs entirely on the Python 3.12 standard library, SQLite, HTML5, CSS3, and vanilla JavaScript ES modules — with zero external dependencies, zero build pipelines, and zero telemetry.
+**Local-first personal developer operating center.** Manage local Git projects, tasks, Kanban boards, roadmaps, focus sessions, AI agent handoffs & workflows, manual AI quota tracking, local code exploration, knowledge base, snippets, development journal, portfolio drafts, and system diagnostics — all from a lightweight, zero-dependency Python & Vanilla JS web application bound strictly to `127.0.0.1`.
 
-See [CHANGELOG.md](CHANGELOG.md) and `docs/` ([ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md), [USER_GUIDE.md](docs/USER_GUIDE.md), [SECURITY.md](docs/SECURITY.md)) for full details.
+- **Version:** `3.9.0` (Release Candidate — pending manual browser acceptance before v4.0 stable)
+- **License:** [MIT](LICENSE)
+- **Runtime Dependencies:** None (Python 3.11+ standard library, SQLite, HTML5, CSS3, Vanilla JS ES modules)
 
-## Features
+## Screenshots
 
-- **Overview Dashboard**: Bento-grid home with editable display name, real workspace counts, resume last opened project, projects requiring Git attention, real 14-day local commit histogram (omitted when zero), recent Git activity, and pending tasks preview.
-- **Project Discovery & Management**: Automatically discovers Git repositories among immediate child folders of `C:\Projects` (configurable), detects languages and frameworks, supports pinning, favorites, search, filtering, sorting, card/compact list views, and safe removal (never deletes files on disk).
-- **Git Activity (Read-Only)**: Displays branch, upstream ahead/behind counts (explicitly based on locally known upstream refs), working tree status, uncommitted/untracked files, redacted remote URLs, and a chronological commit timeline.
-- **Quick Actions**: Open project in File Explorer, open PowerShell in a validated directory, copy path, copy redacted repository URL, open details, or generate AI context.
-- **Command Vault (Copy-Only)**: Searchable, filterable command library with categories, project links, favorites, and clearly labeled example commands for Git, Python, Flutter, and Rust.
-- **Notes and Tasks**: Persistent Markdown-compatible project notes, next-step field, and unified task checklists with priority levels and filters.
-- **AI Context Generator**: Live structured Markdown builder with section toggles, character count, approximate token count, size limit, clipboard copy, `.md` export, and strict sensitive-file exclusions.
-- **Command Palette (`Ctrl+K`)**: Raycast-inspired global launcher for projects, navigation, saved commands, and quick actions.
-- **Themes & Accents**: Dark (default), OLED black, Warm light, and System themes, plus 7 accent presets and a custom hex color picker with accessible foreground contrast.
+*Genuine screenshots will be added here after manual browser acceptance testing:*
 
-## Architecture
+- `docs/screenshots/overview.png` — Developer Command Center Overview *(pending)*
+- `docs/screenshots/code-explorer.png` — Read-only Local Code Explorer & Git Diff *(pending)*
+- `docs/screenshots/ai-workflows.png` — Unified AI Workflow Center *(pending)*
+- `docs/screenshots/portfolio.png` — Portfolio Studio Pro *(pending)*
 
-```text
-DevDesk/
-├── run.bat                  # Single-click Windows launcher
-├── backend/                 # Python stdlib HTTP server, SQLite, Git, discovery, context gen
-├── frontend/                # HTML5 shell, CSS design tokens, vanilla JS ES modules
-├── assets/                  # Original DevDesk SVG logo and favicon
-├── data/                    # Runtime SQLite database (gitignored)
-└── tests/                   # Automated unittest suite
-```
+## Key Features
 
-## Installation & Launch
+- **Developer Command Center (Overview)** — Compact bento dashboard with real local data, customizable widget visibility/order, Continue Working, Git attention, active tasks, focus summary, and cached system health.
+- **Project Discovery & Intelligence** — Auto-discovers Git repositories under your discovery directory, detects languages/frameworks, tracks status/priority/milestones, and produces deterministic readiness checklists.
+- **Read-Only Git Activity & Local Code Explorer** — Inspect branches, commit timelines, ahead/behind counts (locally known upstream refs only), lazy directory tree, syntax-highlighted source viewer, bounded project-wide search, and filtered staged/unstaged diffs.
+- **AI Workflow Center, Handoff Center, Agents, Quotas & Session Planner** — Guided offline workflow loop (Project → Prompt → Handoff → Agent Task → Report → Follow-up), manual quota tracking with snapshots & reset countdowns, and local session budget planning. Never contacts external AI APIs.
+- **Knowledge Base, Command Vault & Snippet Vault** — Searchable technical notes with safe Markdown preview and copy-only commands/snippets (never executes stored commands).
+- **Tasks, Kanban, Roadmap, Focus Mode & Journal** — Accessible Kanban board with optional drag-and-drop, milestone roadmap, timestamp-based Focus timer, and daily engineering journal.
+- **Portfolio Studio Pro & Unified Activity Timeline** — 12 deterministic offline document templates with split-pane editor, live safe preview, persistent drafts, and deduplicated activity timeline.
+- **Diagnostics, Backup & Recovery** — SQLite integrity/FK checks, redacted diagnostic reports, online SQLite backups with protected milestone retention, JSON export/import, and local draft recovery.
 
-1. Ensure Python 3.11+ and Git CLI are available on `PATH`.
-2. Double-click `run.bat` (or run `run.bat` from PowerShell/CMD).
-3. DevDesk binds exclusively to `127.0.0.1` (default port `4173`, with automatic fallback if busy) and opens in your default browser.
+## Privacy & Security Model
 
-To run without automatically opening a browser:
+- Binds exclusively to **`127.0.0.1`** with strict `Host`, `Origin`, and `X-DevDesk-CSRF` checks.
+- No telemetry, no cloud services, no external CDNs, no external AI APIs, no credentials stored.
+- Git CLI calls are **strictly read-only** (`shell=False`, timeouts, `core.fsmonitor=false`, `core.pager=cat`, `gc.auto=0`, `--no-ext-diff`, `--no-textconv`, `diff.external=`, `core.quotepath=false`).
+- Code Explorer blocks path traversal, UNC/device paths, Alternate Data Streams, symlinks, Windows junctions/reparse points, binary files, oversized files, and sensitive files (`.env*`, keys, credentials).
+- Single-instance protection uses a **Windows Named Mutex** (`Local\DevDesk_<sha256>`) via `ctypes` `kernel32` (with POSIX `fcntl.flock` fallback) plus per-instance `instance_nonce` verification.
+- See [SECURITY.md](SECURITY.md) and [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for full details.
+
+## System Requirements
+
+- **OS:** Windows 11 / 10 (primary target; Python backend also runs on POSIX with `fcntl.flock` fallback)
+- **Python:** 3.11 or newer (required; portable ZIP is **not** a standalone `.exe`)
+- **Git CLI:** Installed and available on `PATH`
+
+## Quick Start
 
 ```powershell
-python -m backend --no-browser
+# Launch directly (recommended on Windows)
+.\run.bat
+
+# Or launch via Python in standalone Edge/Chrome app mode
+python -m backend --app
+
+# Or headless / custom port
+python -m backend --port 4173 --no-browser
 ```
 
-To run the automated test suite:
+### Optional Desktop & Start Menu Shortcuts
+
+No administrator privileges or registry modifications required:
 
 ```powershell
+.\tools\create_shortcut.ps1
+.\tools\remove_shortcut.ps1
+```
+
+### Portable Distribution
+
+1. Download or build `dist/DevDesk-v3.9.0-portable.zip` (verify using `.sha256` sidecar).
+2. Extract to any folder (paths with spaces and Unicode characters are supported).
+3. Ensure Python 3.11+ is installed, then run `run.bat`.
+
+## Architecture Overview
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for module responsibilities, API routes, database schema (v1–v5), single-instance lifecycle, and security boundaries.
+
+## Development & Testing
+
+```powershell
+# Run full Python unittest suite
 python -m unittest discover -s tests -v
+
+# Validate all JavaScript ES modules
+Get-ChildItem -Recurse frontend\js -Filter *.js | ForEach-Object { node --check $_.FullName }
+
+# Build portable release archive + SHA-256 checksum
+python tools/build_portable.py
 ```
 
-## Security Considerations
+## Backup & Recovery
 
-- Binds strictly to `127.0.0.1`; never listens on public interfaces.
-- No permissive CORS headers; `Host` and `Origin` headers are validated.
-- State-changing endpoints (`POST`, `PATCH`, `PUT`, `DELETE`) require a per-session `X-DevDesk-CSRF` token.
-- All SQLite queries are parameterized.
-- All Git CLI calls use argument arrays with `shell=False` and timeouts, and are strictly read-only.
-- Embedded credentials and token query parameters are redacted from remote URLs.
-- Command Vault is copy-only; arbitrary command execution is never exposed.
-- AI Context excludes `.env*`, credentials, private keys, tokens, `.git`, `node_modules`, `.venv`, `build`, `dist`, and binary files, and never includes arbitrary source file contents.
-- All rendered user content is HTML-escaped.
+- DevDesk stores all data in `data/devdesk.db` (overridable via `DEVDESK_DB_PATH`).
+- Online SQLite backups are stored in `data/backups/`.
+- Backups tagged with `pre-v`, `milestone`, `protected`, or `baseline` are **protected milestone backups** and are never removed by automatic rolling retention.
+- Manual deletion requires explicit user confirmation.
 
 ## Known Limitations
 
-- Discovery scans immediate child directories only (by design, to stay fast and avoid scanning entire drives).
-- Ahead/behind counts reflect locally known upstream refs only; run `git fetch` yourself when you want updated remote refs.
-- Quick actions for File Explorer and PowerShell are Windows-specific.
+See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
-## License
+## Contributing & License
 
-MIT License — see [LICENSE](LICENSE).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT License](LICENSE).

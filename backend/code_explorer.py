@@ -432,8 +432,11 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
     raw_chunks: list[bytes] = []
     collected = 0
     stream_truncated = False
+    stderr_chunks: list[bytes] = []
     stderr_text = ""
     returncode = 0
+    proc: subprocess.Popen[bytes] | None = None
+    stderr_thread: threading.Thread | None = None
     try:
         proc = subprocess.Popen(
             args,
@@ -443,12 +446,34 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
             stderr=subprocess.PIPE,
             creationflags=CREATE_NO_WINDOW,
         )
+
+        def _drain_stderr(stream) -> None:
+            remaining = 4096
+            while remaining > 0:
+                try:
+                    data = stream.read(min(1024, remaining))
+                except OSError:
+                    break
+                if not data:
+                    break
+                stderr_chunks.append(data)
+                remaining -= len(data)
+            # Discard any excess stderr so the child never blocks on a full pipe
+            try:
+                while stream.read(4096):
+                    pass
+            except OSError:
+                pass
+
+        if proc.stderr is not None:
+            stderr_thread = threading.Thread(target=_drain_stderr, args=(proc.stderr,), daemon=True)
+            stderr_thread.start()
+
         assert proc.stdout is not None
         deadline = time.monotonic() + GIT_TIMEOUT_SEC
         while True:
             if time.monotonic() > deadline:
                 proc.kill()
-                proc.wait(timeout=2)
                 return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": "Git diff timed out."}
             chunk = proc.stdout.read(min(16384, collect_limit - collected + 1))
             if not chunk:
@@ -464,13 +489,36 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
                 proc.wait(timeout=max(0.5, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
                 proc.kill()
-                proc.wait(timeout=2)
                 return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": "Git diff timed out."}
         returncode = proc.returncode or 0
-        if not stream_truncated and proc.stderr is not None:
-            stderr_text = proc.stderr.read(4096).decode("utf-8", errors="replace").strip()
+        if stderr_thread is not None:
+            stderr_thread.join(timeout=1.0)
+        stderr_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
     except OSError as exc:
         return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": str(exc)}
+    finally:
+        if proc is not None:
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            try:
+                proc.wait(timeout=2.0)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
+            if proc.stderr is not None:
+                try:
+                    proc.stderr.close()
+                except OSError:
+                    pass
+        if stderr_thread is not None and stderr_thread.is_alive():
+            stderr_thread.join(timeout=0.5)
 
     raw_text = b"".join(raw_chunks).decode("utf-8", errors="replace")
     out, redacted_files = _filter_sensitive_diff(raw_text)

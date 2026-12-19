@@ -5,6 +5,7 @@
  */
 
 import { api } from "../api.js";
+import { clearDraft, loadDraft, saveDraft } from "../drafts.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { closeModal, copyText, escapeHtml, formatRelativeTime, openModal, renderSafeMarkdown, toast } from "../ui.js";
@@ -44,7 +45,7 @@ export async function renderAiWorkflows(root) {
             <div class="field"><label class="field-label">Quota Before % (optional, manual)</label><input id="wfQBefore" class="input" type="number" min="0" max="100" step="0.1" placeholder="e.g., 15" /></div>
           </div>
           <div class="field"><label class="field-label">Objective</label><input id="wfObj" class="input" value="${escapeHtml(parentWf?.next_steps ? `Follow-up: ${parentWf.next_steps}` : "")}" placeholder="What should the AI agent accomplish?" required /></div>
-          <div class="field"><label class="field-label">Prompt Preview (auto-generated or editable)</label><textarea id="wfPrompt" class="textarea mono" style="min-height:130px;font-size:12px" placeholder="Click 'Generate from Project' or paste your prompt…"></textarea></div>
+          <div class="field"><label class="field-label">Prompt Preview (auto-generated or editable)</label><div id="wfPromptRecover"></div><textarea id="wfPrompt" class="textarea mono" style="min-height:130px;font-size:12px" placeholder="Click 'Generate from Project' or paste your prompt…"></textarea></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <button class="btn btn-sm" type="button" id="wfGenBtn">${icon("sparkles", 12)}Generate from Project</button>
             <div style="display:flex;gap:12px">
@@ -55,6 +56,17 @@ export async function renderAiWorkflows(root) {
         `,
         footerHtml: `<button class="btn" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="button" id="wfSaveBtn">Create Workflow</button>`,
         onMount: (m) => {
+          const pKey = `wf_prompt:${parentWf?.id || "new"}`;
+          const pTa = m.querySelector("#wfPrompt");
+          const pRec = loadDraft(pKey);
+          if (pRec?.value) {
+            const recEl = m.querySelector("#wfPromptRecover");
+            recEl.innerHTML = `<div class="notice warning" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px"><span>Recovered prompt draft</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" type="button" id="wfPromptRestore">Restore</button><button class="btn btn-sm" type="button" id="wfPromptDiscard">Discard</button></span></div>`;
+            recEl.querySelector("#wfPromptRestore").addEventListener("click", () => { pTa.value = pRec.value; recEl.innerHTML = ""; });
+            recEl.querySelector("#wfPromptDiscard").addEventListener("click", () => { clearDraft(pKey); recEl.innerHTML = ""; });
+          }
+          let pTimer = null;
+          pTa.addEventListener("input", () => { clearTimeout(pTimer); pTimer = setTimeout(() => saveDraft(pKey, pTa.value), 400); });
           m.querySelector("#wfGenBtn").addEventListener("click", async () => {
             const pid = m.querySelector("#wfProj").value;
             if (!pid) { toast("Select a project first", "warning"); return; }
@@ -85,6 +97,7 @@ export async function renderAiWorkflows(root) {
               create_agent_task: m.querySelector("#wfLinkTask").checked,
             });
             closeModal();
+            clearDraft(`wf_prompt:${parentWf?.id || "new"}`);
             if (created.workflow?.prompt_markdown) {
               copyText(created.workflow.prompt_markdown, "Workflow created & prompt copied!");
             } else {
@@ -194,23 +207,37 @@ export async function renderAiWorkflows(root) {
             <div class="field"><label class="field-label">Quota Before % (manual)</label><input id="wrQB" class="input" type="number" min="0" max="100" step="0.1" value="${wf.quota_before ?? ""}" /></div>
             <div class="field"><label class="field-label">Quota After % (manual)</label><input id="wrQA" class="input" type="number" min="0" max="100" step="0.1" value="${wf.quota_after ?? ""}" /></div>
           </div>
-          <div class="field"><label class="field-label">Imported Completion Report (stored safely)</label><textarea id="wrRep" class="textarea mono" style="min-height:110px;font-size:12px">${escapeHtml(wf.completion_report || "")}</textarea></div>
+          <div class="field"><label class="field-label">Imported Completion Report (stored safely)</label><div id="wrRepRecover"></div><textarea id="wrRep" class="textarea mono" style="min-height:110px;font-size:12px">${escapeHtml(wf.completion_report || "")}</textarea></div>
           <div class="field"><label class="field-label">Verified Results</label><input id="wrVer" class="input" value="${escapeHtml(wf.verified_results || "")}" /></div>
           <div class="field"><label class="field-label">Outstanding Issues</label><input id="wrIss" class="input" value="${escapeHtml(wf.issues || "")}" /></div>
           <div class="field"><label class="field-label">Next Steps</label><input id="wrNext" class="input" value="${escapeHtml(wf.next_steps || "")}" /></div>
         `,
         footerHtml: `<button class="btn" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="button" id="wrSave">Save Report</button>`,
-        onMount: (m) => m.querySelector("#wrSave").addEventListener("click", async () => {
-          await api.patch(`/api/ai-workflows/${wf.id}`, {
-            quota_before: m.querySelector("#wrQB").value || null,
-            quota_after: m.querySelector("#wrQA").value || null,
-            completion_report: m.querySelector("#wrRep").value,
-            verified_results: m.querySelector("#wrVer").value,
-            issues: m.querySelector("#wrIss").value,
-            next_steps: m.querySelector("#wrNext").value,
+        onMount: (m) => {
+          const rKey = `wf_report:${wf.id}`;
+          const rTa = m.querySelector("#wrRep");
+          const rRec = loadDraft(rKey);
+          if (rRec?.value && rRec.value !== (wf.completion_report || "")) {
+            const recEl = m.querySelector("#wrRepRecover");
+            recEl.innerHTML = `<div class="notice warning" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px"><span>Recovered report draft</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" type="button" id="wrRepRestore">Restore</button><button class="btn btn-sm" type="button" id="wrRepDiscard">Discard</button></span></div>`;
+            recEl.querySelector("#wrRepRestore").addEventListener("click", () => { rTa.value = rRec.value; recEl.innerHTML = ""; });
+            recEl.querySelector("#wrRepDiscard").addEventListener("click", () => { clearDraft(rKey); recEl.innerHTML = ""; });
+          }
+          let rTimer = null;
+          rTa.addEventListener("input", () => { clearTimeout(rTimer); rTimer = setTimeout(() => saveDraft(rKey, rTa.value), 400); });
+          m.querySelector("#wrSave").addEventListener("click", async () => {
+            await api.patch(`/api/ai-workflows/${wf.id}`, {
+              quota_before: m.querySelector("#wrQB").value || null,
+              quota_after: m.querySelector("#wrQA").value || null,
+              completion_report: rTa.value,
+              verified_results: m.querySelector("#wrVer").value,
+              issues: m.querySelector("#wrIss").value,
+              next_steps: m.querySelector("#wrNext").value,
+            });
+            clearDraft(rKey);
+            closeModal(); toast("Report & quota saved", "success"); draw();
           });
-          closeModal(); toast("Report & quota saved", "success"); draw();
-        }),
+        },
       });
     }));
   };

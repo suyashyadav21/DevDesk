@@ -1,5 +1,17 @@
 # Changelog
 
+## v3.9.0 — 2026-12-20 (Open-Source Release Candidate)
+
+### Fixed
+- **Protected Milestone Backup Retention** (`backend/backup.py`, `frontend/js/views/settings.js`): Added `classify_backup()` and `is_protected_backup()`. Automatic retention pruning now deletes **only** rolling backups and never removes `pre-v*`, `milestone`, `protected`, or `baseline` backups. Settings backup rows now display `Protected milestone` vs `Rolling` badges.
+- **Git Subprocess Resource Cleanup** (`backend/code_explorer.py`): Added a capped daemon stderr drain thread to prevent pipe deadlocks and closed `proc.stdout`/`proc.stderr` plus reaped child processes in a `finally:` block. Eliminates all `ResourceWarning`s in `get_git_diff()`.
+- **Complete Draft Recovery Integration** (`frontend/js/views/ai_workflows.js`, `knowledge.js`, `journal.js`, `notes_tasks.js`): Wired debounced `localStorage` draft recovery with non-destructive Restore/Discard banners into AI Workflow prompt & completion report editors, Knowledge Base, Development Journal, and Project Notes.
+- **Outdated Export Filename** (`frontend/js/views/settings.js`): Changed `devdesk-v3.2-export.json` download filename to `devdesk-export.json`.
+
+### Added
+- **Open-Source Documentation & GitHub Templates**: Rewrote `README.md`; added `USER_GUIDE.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, and `.github/pull_request_template.md`.
+- **Portable RC Checksum** (`tools/build_portable.py`): Includes updated docs and generates `dist/DevDesk-v3.9.0-portable.zip.sha256`.
+
 ## v3.8.0 — 2026-12-20
 
 ### Release Blocker Resolution

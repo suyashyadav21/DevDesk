@@ -150,7 +150,7 @@ export async function renderSettings(root, hooks) {
           <h2 class="card-title">${icon("database", 15)}Data &amp; Backups</h2>
           <div style="display:flex;gap:6px">
             <button class="btn btn-sm btn-primary" type="button" id="bkpCreateBtn">${icon("plus", 12)}SQLite Backup</button>
-            <a class="btn btn-sm" href="/api/export" download="devdesk-v3.2-export.json">${icon("download", 12)}Export JSON</a>
+            <a class="btn btn-sm" href="/api/export" download="devdesk-export.json">${icon("download", 12)}Export JSON</a>
           </div>
         </div>
         <div class="muted mono" style="font-size:11px;margin-bottom:10px">Database: ${escapeHtml(bkpInfo.db_path)}</div>
@@ -158,7 +158,7 @@ export async function renderSettings(root, hooks) {
           <div class="list-stack" style="margin-bottom:14px">
             ${bkpInfo.backups.map((b) => `
               <div class="list-row">
-                <div><div class="mono" style="font-size:12px">${escapeHtml(b.filename)}</div><div class="muted" style="font-size:11px">${formatBytes(b.size_bytes)} · ${escapeHtml(formatRelativeTime(b.created_at))}</div></div>
+                <div><div class="mono" style="font-size:12px">${escapeHtml(b.filename)} <span class="badge ${b.protected ? "badge-accent" : ""}" style="font-family:var(--font-sans);height:17px;font-size:10px">${b.protected ? "Protected milestone" : "Rolling"}</span></div><div class="muted" style="font-size:11px">${formatBytes(b.size_bytes)} · ${escapeHtml(formatRelativeTime(b.created_at))}</div></div>
                 <button class="fav-btn" type="button" data-del-bkp="${escapeHtml(b.filename)}" title="Delete backup">${icon("trash", 13)}</button>
               </div>
             `).join("")}

@@ -410,7 +410,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.8.0")
+        self.assertEqual(health["version"], "3.9.0")
         self.assertEqual(health["schema_version"], 5)
 
         # Add project
@@ -794,6 +794,73 @@ class ReleaseBlockerV38Tests(unittest.TestCase):
             server.jobs.shutdown()
             server.shutdown()
             server.server_close()
+
+
+class ReleasePrepV39Tests(unittest.TestCase):
+    def test_backup_retention_protects_milestone_backups(self) -> None:
+        import os
+        from backend.backup import classify_backup, list_backups, prune_backups
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = Path(tmp) / "backups"
+            bdir.mkdir()
+            protected_names = [
+                "devdesk-pre-v2-backup.db",
+                "devdesk-pre-v3-backup.db",
+                "devdesk-pre-v38-20261219T214654Z.db",
+                "devdesk-milestone-release.db",
+                "devdesk-protected-snapshot.db",
+            ]
+            for idx, name in enumerate(protected_names):
+                p = bdir / name
+                p.write_bytes(b"sqlite")
+                os.utime(p, (1000 + idx, 1000 + idx))
+                self.assertEqual(classify_backup(name), "milestone")
+
+            # Create 5 rolling backups newer than the protected milestone files
+            for idx in range(5):
+                p = bdir / f"devdesk-manual-20261220T00000{idx}Z.db"
+                p.write_bytes(b"sqlite")
+                os.utime(p, (2000 + idx, 2000 + idx))
+                self.assertEqual(classify_backup(p.name), "rolling")
+
+            removed = prune_backups(bdir, retention=2)
+            self.assertEqual(removed, 3)
+
+            remaining = {item["filename"]: item for item in list_backups(bdir)}
+            # All 5 protected milestone backups must remain intact
+            for name in protected_names:
+                self.assertIn(name, remaining)
+                self.assertTrue(remaining[name]["protected"])
+                self.assertEqual(remaining[name]["backup_type"], "milestone")
+            # Only the 2 newest rolling backups remain
+            rolling = [k for k, v in remaining.items() if v["backup_type"] == "rolling"]
+            self.assertEqual(len(rolling), 2)
+
+    def test_git_diff_closes_pipes_without_resource_warnings(self) -> None:
+        import subprocess
+        import warnings
+        from backend.code_explorer import get_git_diff
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True, capture_output=True)
+            f = repo / "app.py"
+            f.write_text("print('v1')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "app.py"], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+            f.write_text("print('v2')\n", encoding="utf-8")
+
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", ResourceWarning)
+                for _ in range(3):
+                    res = get_git_diff(str(repo), staged=False)
+                    self.assertIn("print('v2')", res["diff"])
+            res_warnings = [w for w in caught if issubclass(w.category, ResourceWarning)]
+            self.assertEqual(res_warnings, [], f"Unexpected ResourceWarnings: {res_warnings}")
 
 
 if __name__ == "__main__":

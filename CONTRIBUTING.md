@@ -1,10 +1,28 @@
 # Contributing to DevDesk
 
-DevDesk intentionally keeps zero external runtime dependencies and runs locally on Windows 11 using the Python 3.11+ standard library, SQLite, HTML5, CSS3, and vanilla JavaScript ES modules.
+Thank you for your interest in contributing to DevDesk!
 
-## Local Development
-1. Launch with `run.bat` (or `python -m backend --no-browser`).
-2. Run tests before committing: `python -m unittest discover -s tests -v`.
-3. Keep all SQLite queries parameterized and all Git CLI calls read-only with `shell=False` and timeouts.
-4. Preserve `127.0.0.1` binding, `Host`/`Origin`/`X-DevDesk-CSRF` checks, and HTML escaping.
-5. Never commit personal data (`data/`, `*.db`, `backups/`, `.env*`).
+## Core Principles
+
+- **Zero external runtime dependencies**: Keep the backend on the Python 3.11+ standard library and the frontend on vanilla HTML5, CSS3, and ES modules.
+- **Local-first & private**: Never add telemetry, external CDNs, cloud services, or external AI API calls.
+- **Security first**: Follow `AGENTS.md` — bind only to `127.0.0.1`, preserve `Host`/`Origin`/`X-DevDesk-CSRF` checks, keep Git strictly read-only, keep Command/Snippet Vaults copy-only, and use parameterized SQLite queries.
+
+## Local Setup & Verification
+
+```powershell
+# Run full unit test suite
+python -m unittest discover -s tests -v
+
+# Check JavaScript syntax
+Get-ChildItem -Recurse frontend\js -Filter *.js | ForEach-Object { node --check $_.FullName }
+
+# Build portable archive & SHA-256
+python tools/build_portable.py
+```
+
+## Pull Request Checklist
+
+- Include focused tests for bug fixes or behavior changes.
+- Verify no databases, backups, credentials, or scratch files are staged.
+- Document any residual limitations honestly.

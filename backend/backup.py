@@ -49,6 +49,18 @@ def create_sqlite_backup(
     }
 
 
+def classify_backup(filename: str) -> str:
+    """Classify a backup filename as protected 'milestone' or auto-pruned 'rolling'."""
+    low = filename.lower()
+    if any(tok in low for tok in ("pre-v", "milestone", "protected", "baseline")):
+        return "milestone"
+    return "rolling"
+
+
+def is_protected_backup(filename: str) -> bool:
+    return classify_backup(filename) == "milestone"
+
+
 def list_backups(backup_dir: Path = DEFAULT_BACKUP_DIR) -> list[dict[str, Any]]:
     if not backup_dir.exists():
         return []
@@ -58,10 +70,13 @@ def list_backups(backup_dir: Path = DEFAULT_BACKUP_DIR) -> list[dict[str, Any]]:
             continue
         try:
             st = p.stat()
+            btype = classify_backup(p.name)
             items.append(
                 {
                     "filename": p.name,
                     "kind": "sqlite" if p.suffix.lower() == ".db" else "json",
+                    "backup_type": btype,
+                    "protected": btype == "milestone",
                     "size_bytes": st.st_size,
                     "created_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
                 }
@@ -73,12 +88,12 @@ def list_backups(backup_dir: Path = DEFAULT_BACKUP_DIR) -> list[dict[str, Any]]:
 
 
 def prune_backups(backup_dir: Path = DEFAULT_BACKUP_DIR, *, retention: int = 10) -> int:
-    """Bound local backup retention to avoid unbounded disk growth."""
+    """Bound retention strictly to rolling backups; never delete milestone/pre-version backups."""
     if not backup_dir.exists():
         return 0
     files = [
         p for p in backup_dir.iterdir()
-        if p.is_file() and p.suffix.lower() == ".db" and "pre-v2" not in p.name.lower()
+        if p.is_file() and p.suffix.lower() == ".db" and not is_protected_backup(p.name)
     ]
     files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     removed = 0

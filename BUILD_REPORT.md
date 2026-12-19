@@ -1,13 +1,16 @@
-# DevDesk v3.8.0 — Build & Verification Report
+# DevDesk v3.9.0 — Build & Verification Report
 
-**Version:** `3.8.0`  
+**Version:** `3.9.0` (Open-Source Release Candidate)  
 **Schema Version:** `5` (migrations 1–5)  
 **Date:** 2026-12-20  
-**Portable Archive:** `dist/DevDesk-v3.8.0-portable.zip` (**79 files, 228,045 bytes**)
+**Portable Archive:** `dist/DevDesk-v3.9.0-portable.zip` (**85 files, 239,613 bytes**)  
+**SHA-256:** `978383dc9e34d5756368be917e5ffdef3c6ca6fba5249ea0fd62ef0ec29dd62f` (`dist/DevDesk-v3.9.0-portable.zip.sha256`)
 
 ## Verification Summary
-- **Production DB inspection & disposable migration**: `data/devdesk.db` confirmed untouched at schema v3 (21 tables, `integrity_check: ok`, `foreign_key_check: []`). Consistent backup created at `data/backups/devdesk-pre-v38-20261219T214654Z.db` (`184,320` bytes). Disposable copy migrated cleanly v3→v5 (25 tables, all original rows preserved, `settings` 15→16 with new `startup_mode` default, reopen & idempotence verified).
-- **Automated Python test suite**: **35/35 passed in 47.296s** (`OK`), including real concurrent-process Windows Named Mutex test (`test_concurrent_single_instance_mutex_windows`), nonce ownership check (`test_nonce_ownership_rejects_generic_health`), renamed/quoted sensitive diff filtering (`test_git_diff_blocks_renamed_and_quoted_sensitive_files`), and HTTP timeout / malformed `Content-Length` check (`test_http_request_timeout_and_bad_content_length`).
+- **Automated Python test suite**: **37/37 passed in 28.143s** (`OK`, zero `ResourceWarning`s), including new `ReleasePrepV39Tests`:
+  - `test_backup_retention_protects_milestone_backups`
+  - `test_git_diff_closes_pipes_without_resource_warnings`
 - **JavaScript syntax validation**: `node --check` passed on all ES modules under `frontend/js/`.
-- **Portable clean launch**: Verified clean extraction to a temp folder containing spaces and Unicode (`DevDesk Portable Tést 3.8`) with zero flagged sensitive/temp files (`flagged: []`), fresh schema v5 DB initialization, and live `/api/health` + `index.html` responses.
-- **Browser visual verification**: Pending user acceptance (see `RELEASE_CHECKLIST.md`).
+- **Git diff whitespace check**: `git diff --check` exited `0` (only CRLF line-ending notices).
+- **Portable RC archive & clean launch**: Verified `flagged: []`, SHA-256 sidecar match, clean launch from spaces + Unicode paths (`DevDesk RC Tést fresh` and `DevDesk RC Tést migrated-v3`) against both a fresh DB and a disposable v3 backup copy (auto-migrated to schema v5).
+- **Interactive browser verification**: Pending manual user acceptance ([RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)) prior to tagging v4.0 stable.

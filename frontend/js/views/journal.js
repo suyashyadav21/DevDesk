@@ -3,6 +3,7 @@
  */
 
 import { api } from "../api.js";
+import { clearDraft, loadDraft, saveDraft } from "../drafts.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { closeModal, copyText, escapeHtml, openModal, toast } from "../ui.js";
@@ -67,22 +68,36 @@ export async function renderJournal(root) {
             <div class="field"><label class="field-label">Date</label><input id="jeDate" class="input" type="date" value="${today}" /></div>
             <div class="field"><label class="field-label">Project</label><select id="jeProj" class="select"><option value="">General</option>${state.projects.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("")}</select></div>
           </div>
-          <div class="field"><label class="field-label">Work Completed</label><textarea id="jeDone" class="textarea" style="min-height:60px"></textarea></div>
+          <div class="field"><label class="field-label">Work Completed</label><div id="jeDoneRecover"></div><textarea id="jeDone" class="textarea" style="min-height:60px"></textarea></div>
           <div class="field"><label class="field-label">Challenges / Bugs Solved</label><input id="jeBugs" class="input" /></div>
           <div class="field"><label class="field-label">Lessons Learned</label><input id="jeLessons" class="input" /></div>
           <div class="field"><label class="field-label">Next Steps</label><input id="jeNext" class="input" /></div>
           <div class="field"><label class="field-label">Tags</label><input id="jeTags" class="input" placeholder="release, bugfix" /></div>
         `,
         footerHtml: `<button class="btn" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="button" id="jeSave">Save Entry</button>`,
-        onMount: (m) => m.querySelector("#jeSave").addEventListener("click", async () => {
-          await api.post("/api/journal", {
-            entry_date: m.querySelector("#jeDate").value, project_id: m.querySelector("#jeProj").value || null,
-            work_completed: m.querySelector("#jeDone").value, bugs_solved: m.querySelector("#jeBugs").value,
-            lessons_learned: m.querySelector("#jeLessons").value, next_steps: m.querySelector("#jeNext").value,
-            tags: m.querySelector("#jeTags").value,
+        onMount: (m) => {
+          const jKey = `journal:${today}`;
+          const jTa = m.querySelector("#jeDone");
+          const jRec = loadDraft(jKey);
+          if (jRec?.value) {
+            const recEl = m.querySelector("#jeDoneRecover");
+            recEl.innerHTML = `<div class="notice warning" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px"><span>Recovered journal draft</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" type="button" id="jeRestore">Restore</button><button class="btn btn-sm" type="button" id="jeDiscard">Discard</button></span></div>`;
+            recEl.querySelector("#jeRestore").addEventListener("click", () => { jTa.value = jRec.value; recEl.innerHTML = ""; });
+            recEl.querySelector("#jeDiscard").addEventListener("click", () => { clearDraft(jKey); recEl.innerHTML = ""; });
+          }
+          let jTimer = null;
+          jTa.addEventListener("input", () => { clearTimeout(jTimer); jTimer = setTimeout(() => saveDraft(jKey, jTa.value), 400); });
+          m.querySelector("#jeSave").addEventListener("click", async () => {
+            await api.post("/api/journal", {
+              entry_date: m.querySelector("#jeDate").value, project_id: m.querySelector("#jeProj").value || null,
+              work_completed: jTa.value, bugs_solved: m.querySelector("#jeBugs").value,
+              lessons_learned: m.querySelector("#jeLessons").value, next_steps: m.querySelector("#jeNext").value,
+              tags: m.querySelector("#jeTags").value,
+            });
+            clearDraft(jKey);
+            closeModal(); toast("Journal entry saved", "success"); draw();
           });
-          closeModal(); toast("Journal entry saved", "success"); draw();
-        }),
+        },
       });
     });
     root.querySelectorAll("[data-jrn-del]").forEach((b) => b.addEventListener("click", async () => { await api.delete(`/api/journal/${b.getAttribute("data-jrn-del")}`); draw(); }));
