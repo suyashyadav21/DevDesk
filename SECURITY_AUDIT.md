@@ -1,22 +1,19 @@
-# DevDesk v3.9.0 — Security & Reliability Audit
+# DevDesk v4.0.0 — Security & Reliability Audit
 
 **Date:** 2026-12-20  
-**Baseline:** DevDesk v3.8.0 (`main`)  
-**Release Candidate:** `dist/DevDesk-v3.9.0-portable.zip` (with SHA-256 sidecar)
+**Baseline:** DevDesk v3.9.0 (`main`, schema v5)
+**Pre-v4.0 Backup:** `data/backups/devdesk-pre-v40-milestone-20261219T223247Z.db` (`221,184` bytes, `integrity_check: ok`)
 
-## v3.9.0 Findings & Fixes
+## v4.0.0 Fixes
 
 | ID | Severity | Component | Finding | Fix Implemented | Regression Test |
 |---|---|---|---|---|---|
-| F-12 | **Medium** | `backend/backup.py` | `prune_backups()` only exempted filenames containing `pre-v2`, allowing other historical pre-version backups (e.g. `devdesk-pre-v3-backup.db`) to be deleted during retention. | Added `classify_backup()` & `is_protected_backup()` protecting `pre-v`, `milestone`, `protected`, and `baseline` backups permanently; retention applies strictly to rolling backups. | `test_backup_retention_protects_milestone_backups` |
-| F-13 | **Medium** | `backend/code_explorer.py` | `get_git_diff()` left `Popen` stdout/stderr pipes unclosed (`ResourceWarning`) and did not drain stderr concurrently, risking pipe deadlock on verbose errors. | Added capped daemon stderr drain thread and `finally:` block that kills/reaps unexited children and closes `stdout`/`stderr`. | `test_git_diff_closes_pipes_without_resource_warnings` |
-| F-14 | **Low** | `frontend/js/views/` | Draft recovery (`drafts.js`) was missing in AI Workflows, Knowledge Base, Journal, and Project Notes. | Wired debounced `saveDraft`/`loadDraft`/`clearDraft` with non-destructive Restore/Discard banners across all four views. | `node --check` + manual checklist |
-| F-15 | **Low** | `frontend/js/views/settings.js` | Export link used stale hardcoded filename `devdesk-v3.2-export.json` and backup list did not indicate protected milestone status. | Updated filename to `devdesk-export.json` and added `Protected milestone` / `Rolling` badges. | `node --check` |
-
-## Previous Findings (v3.7.0 – v3.8.0)
-- **F-01–F-11**: All prior HTTP, Git, filesystem, nonce ownership, Windows Named Mutex, timeout, and `_body_read` hardening remain active and verified by automated tests.
-- **Frontend Audit**: Zero `javascript:` URLs, zero inline `onclick=`/`onerror=` handlers across all views; `renderSafeMarkdown()` calls `escapeHtml()` prior to formatting.
+| F-16 | **High (UI/XSS)** | `code_explorer.js`, `snippets.js` | Sequential regex syntax highlighting re-parsed generated HTML `<span>` attributes, corrupting JS imports (`var(--success)">`). | Replaced with single-pass `highlightCodeTokens()` in `frontend/js/ui.js` scanning raw source text once and escaping every token. | `test_syntax_highlighter_single_pass_no_html_corruption` |
+| F-17 | **Medium** | `frontend/index.html`, `app.js` | Sidebar displayed stale hardcoded `3.2` badge while About/Diagnostics displayed canonical version. | Replaced with dynamic `#sidebarVersionPill` bound to `state.app.version`. | `test_sidebar_version_is_dynamic_and_not_hardcoded` |
+| F-18 | **Medium** | `backend/server.py` | Legacy `DevDesk` project record retained empty `languages_json` in SQLite while Intelligence/Studio scanned live on disk. | Added `backfill_missing_stacks()` populating only empty `languages` records via `detect_stack()`. | `test_backfill_missing_stacks_populates_empty_languages_only` |
+| F-19 | **Low** | `frontend/js/ui.js`, `portfolio.js` | `renderSafeMarkdown()` joined block HTML with `\n` inside `white-space:pre-wrap` preview containers, causing double/triple vertical spacing. | Joined block HTML with `""`, used semantic `<p>`/`<ul>`/`<li>`, and set `white-space:normal` on `#psPreview`. | `test_markdown_preview_compact_no_newline_double_spacing` |
 
 ## Residual Risks
-- Heuristic credential detection (`detect_likely_secrets()`) reduces accidental leaks in manually entered prompts but cannot guarantee detection of every secret format.
-- Interactive visual browser verification remains pending user acceptance (`RELEASE_CHECKLIST.md`) before tagging v4.0 stable.
+- Remote GitHub Actions CI (`.github/workflows/ci.yml`) has not been executed remotely yet (no push performed).
+- Genuine product screenshots for `docs/screenshots/` and final v4.0.0 visual spot-check require user browser verification.
+- Heuristic credential detection cannot guarantee detection of every secret format.

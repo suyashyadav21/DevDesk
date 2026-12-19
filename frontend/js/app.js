@@ -278,6 +278,8 @@ function restartRefreshTimer() {
 async function reloadBootstrap() {
   const data = await api.get("/api/bootstrap");
   state.app = data.app || state.app;
+  const verPill = document.getElementById("sidebarVersionPill");
+  if (verPill && state.app?.version) verPill.textContent = state.app.version;
   state.settings = data.settings || state.settings;
   state.projects = data.projects || [];
   state.tasks = data.tasks || [];

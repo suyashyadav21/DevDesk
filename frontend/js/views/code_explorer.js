@@ -6,15 +6,9 @@
 import { api } from "../api.js";
 import { icon } from "../icons.js";
 import { navigate, state } from "../state.js";
-import { copyText, escapeHtml, formatBytes, renderSafeMarkdown, toast } from "../ui.js";
+import { copyText, escapeHtml, formatBytes, highlightCodeTokens, renderSafeMarkdown, toast } from "../ui.js";
 
-function highlightSafe(code) {
-  let out = escapeHtml(code || "");
-  out = out.replace(/(\/\/[^\n]*|#[^\n]*)/g, '<span style="color:var(--text-muted)">$1</span>');
-  out = out.replace(/(&quot;[^&]*&quot;|&#39;[^&]*&#39;)/g, '<span style="color:var(--success)">$1</span>');
-  out = out.replace(/\b(def|class|return|import|from|const|let|var|function|async|await|fn|pub|struct|if|else|for|while|try|except|SELECT|FROM|WHERE)\b/g, '<span style="color:var(--accent)">$1</span>');
-  return out.split("\n").map((ln) => `<span class="code-line">${ln || " "}</span>`).join("");
-}
+const highlightSafe = highlightCodeTokens;
 
 export async function renderCodeExplorer(root, initialProjectId) {
   if (!state.projects.length) {

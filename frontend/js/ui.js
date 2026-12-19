@@ -252,34 +252,99 @@ export function formatCompactDuration(seconds) {
 }
 
 /**
- * Safe minimal Markdown renderer — HTML-escapes EVERYTHING first to prevent XSS.
+ * Single-pass safe syntax highlighter — tokenizes raw source text ONCE and
+ * escapes every token individually, so generated HTML is never re-parsed.
+ */
+const CODE_TOKEN_RE = /(\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:def|class|return|import|from|export|const|let|var|function|async|await|fn|pub|struct|impl|enum|match|if|elif|else|for|while|try|except|finally|catch|throw|with|as|pass|break|continue|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE|INDEX|JOIN)\b|\b\d+(?:\.\d+)?\b)/g;
+const CODE_KEYWORD_RE = /^(?:def|class|return|import|from|export|const|let|var|function|async|await|fn|pub|struct|impl|enum|match|if|elif|else|for|while|try|except|finally|catch|throw|with|as|pass|break|continue|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE|INDEX|JOIN)$/;
+
+export function highlightCodeTokens(code) {
+  const raw = String(code || "");
+  if (!raw) return "";
+  let out = "";
+  let lastIdx = 0;
+  CODE_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = CODE_TOKEN_RE.exec(raw)) !== null) {
+    if (m.index > lastIdx) out += escapeHtml(raw.slice(lastIdx, m.index));
+    const tok = m[0];
+    const esc = escapeHtml(tok);
+    if (tok.startsWith("//") || tok.startsWith("#") || tok.startsWith("/*")) {
+      out += `<span class="tok-comment" style="color:var(--text-muted)">${esc}</span>`;
+    } else if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith("`")) {
+      out += `<span class="tok-string" style="color:var(--success)">${esc}</span>`;
+    } else if (CODE_KEYWORD_RE.test(tok)) {
+      out += `<span class="tok-keyword" style="color:var(--accent)">${esc}</span>`;
+    } else if (/^\d/.test(tok)) {
+      out += `<span class="tok-number" style="color:var(--warning)">${esc}</span>`;
+    } else {
+      out += esc;
+    }
+    lastIdx = CODE_TOKEN_RE.lastIndex;
+  }
+  if (lastIdx < raw.length) out += escapeHtml(raw.slice(lastIdx));
+  return out
+    .split("\n")
+    .map((line) => `<span class="code-line">${line || " "}</span>`)
+    .join("");
+}
+
+/**
+ * Safe compact Markdown renderer — HTML-escapes EVERYTHING first to prevent XSS.
+ * Joins block tags without literal newlines so preview containers never double-space.
  */
 export function renderSafeMarkdown(md) {
   if (!md) return "";
   const lines = escapeHtml(md).split("\n");
   const out = [];
   let inCode = false;
+  let codeLines = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) { out.push("</ul>"); inList = false; }
+  };
+  const inlineFmt = (s) => s
+    .replace(/`([^`]+)`/g, '<code style="background:var(--elevated);padding:1px 4px;border-radius:3px;font-size:12px">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+
   for (const line of lines) {
-    if (line.startsWith("```")) {
-      out.push(inCode ? "</pre>" : '<pre class="code-block" style="margin:6px 0">');
-      inCode = !inCode;
+    if (line.trim().startsWith("```")) {
+      closeList();
+      if (inCode) {
+        out.push(`<pre class="code-block" style="margin:6px 0;white-space:pre-wrap">${codeLines.join("\n")}</pre>`);
+        codeLines = [];
+        inCode = false;
+      } else {
+        inCode = true;
+      }
       continue;
     }
     if (inCode) {
-      out.push(line);
+      codeLines.push(line);
       continue;
     }
-    let html = line
-      .replace(/`([^`]+)`/g, '<code style="background:var(--elevated);padding:1px 4px;border-radius:3px;font-size:12px">$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
-    if (line.startsWith("### ")) out.push(`<h4 style="margin:10px 0 4px;font-size:13px">${html.slice(4)}</h4>`);
-    else if (line.startsWith("## ")) out.push(`<h3 style="margin:12px 0 4px;font-size:14px">${html.slice(3)}</h3>`);
-    else if (line.startsWith("# ")) out.push(`<h2 style="margin:12px 0 6px;font-size:16px">${html.slice(2)}</h2>`);
-    else if (line.startsWith("- ")) out.push(`<div style="padding-left:12px">• ${html.slice(2)}</div>`);
-    else if (line.trim() === "") out.push(`<div style="height:6px"></div>`);
-    else out.push(`<div>${html}</div>`);
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      closeList();
+      continue;
+    }
+    if (trimmed.startsWith("### ")) { closeList(); out.push(`<h4 style="margin:10px 0 3px;font-size:13px;font-weight:600;line-height:1.3">${inlineFmt(trimmed.slice(4))}</h4>`); }
+    else if (trimmed.startsWith("## ")) { closeList(); out.push(`<h3 style="margin:12px 0 4px;font-size:14.5px;font-weight:600;line-height:1.3">${inlineFmt(trimmed.slice(3))}</h3>`); }
+    else if (trimmed.startsWith("# ")) { closeList(); out.push(`<h2 style="margin:4px 0 6px;font-size:17px;font-weight:650;line-height:1.25">${inlineFmt(trimmed.slice(2))}</h2>`); }
+    else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+      if (!inList) { out.push('<ul style="margin:4px 0 6px;padding-left:18px;line-height:1.5">'); inList = true; }
+      out.push(`<li style="margin:1px 0">${inlineFmt(trimmed.slice(2))}</li>`);
+    } else if (/^---+$/.test(trimmed)) {
+      closeList();
+      out.push('<hr style="border:none;border-top:1px solid var(--border-subtle);margin:10px 0" />');
+    } else {
+      closeList();
+      out.push(`<p style="margin:0 0 6px;line-height:1.55">${inlineFmt(trimmed)}</p>`);
+    }
   }
-  if (inCode) out.push("</pre>");
-  return out.join("\n");
+  closeList();
+  if (inCode) out.push(`<pre class="code-block" style="margin:6px 0;white-space:pre-wrap">${codeLines.join("\n")}</pre>`);
+  return out.join("");
 }

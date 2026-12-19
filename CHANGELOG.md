@@ -1,5 +1,19 @@
 # Changelog
 
+## v4.0.0 — 2026-12-20
+
+### P0 Fixes
+- **Dynamic Sidebar Version** (`frontend/index.html`, `frontend/js/app.js`): Replaced stale hardcoded `3.2` badge with dynamic `#sidebarVersionPill` populated from `/api/bootstrap` (`state.app.version`), ensuring consistent version display everywhere.
+- **Single-Pass Safe Syntax Highlighter** (`frontend/js/ui.js`, `frontend/js/views/code_explorer.js`, `frontend/js/views/snippets.js`): Replaced sequential HTML regex replacements (which caused `var(--success)">` markup corruption in rendered JS imports) with single-pass `highlightCodeTokens()` that scans raw source text once and HTML-escapes every token individually.
+- **Consistent Technology Detection** (`backend/server.py`): Added `backfill_missing_stacks()` on `DevDeskServer` so legacy projects with empty stored `languages` (including DevDesk itself) are automatically populated via `detect_stack()` without overwriting manually configured values.
+- **Compact Markdown Preview Spacing** (`frontend/js/ui.js`, `frontend/js/views/portfolio.js`): Removed literal `\n` joins between block HTML tags in `renderSafeMarkdown()`, added proper `<ul>`/`<li>`/`<p>`/`<hr>` elements with tight margins, and set `white-space:normal` on `#psPreview`.
+
+### P1 Refinements & Release Readiness
+- **AI Quotas** (`frontend/js/views/ai_quotas.js`): Exposed quota unit types (`percent`, `requests`, `tokens`, `credits`, `custom`), structured reset schedule dropdown (`Daily`/`Weekly`/`Monthly`/`Custom`), and configurable warning threshold.
+- **Portfolio Studio** (`frontend/js/views/portfolio.js`): Added regenerate confirmation when unsaved edits exist and improved preview scrolling.
+- **GitHub README & CI**: Rewrote `README.md` as a concise, restrained open-source landing page with centered branding, Mermaid architecture diagram, and honest requirements. Added `.github/workflows/ci.yml` (`windows-latest`, least-privilege `contents: read`, no secrets).
+- **Portable RC Packaging**: Built `dist/DevDesk-v4.0.0-portable.zip` + SHA-256 sidecar.
+
 ## v3.9.0 — 2026-12-20 (Open-Source Release Candidate)
 
 ### Fixed

@@ -131,8 +131,8 @@ export async function renderPortfolio(root, initialProjectId) {
           </div>
         </div>
         <div style="display:grid;grid-template-columns:${previewMode === "split" ? "1fr 1fr" : "1fr"};gap:12px">
-          ${previewMode !== "preview" ? `<textarea id="psEditor" class="ctx-preview" style="width:100%;min-height:460px;resize:vertical">${escapeHtml(editorContent)}</textarea>` : ""}
-          ${previewMode !== "raw" ? `<div id="psPreview" class="ctx-preview" style="font-family:var(--font-sans);min-height:460px">${renderSafeMarkdown(editorContent)}</div>` : ""}
+          ${previewMode !== "preview" ? `<textarea id="psEditor" class="ctx-preview" style="width:100%;min-height:460px;resize:vertical;line-height:1.5">${escapeHtml(editorContent)}</textarea>` : ""}
+          ${previewMode !== "raw" ? `<div id="psPreview" class="ctx-preview" style="font-family:var(--font-sans);white-space:normal;min-height:460px;max-height:70vh;overflow:auto;padding:16px 20px">${renderSafeMarkdown(editorContent)}</div>` : ""}
         </div>
       `;
       body.querySelector("#psRestoreDraftBtn")?.addEventListener("click", () => {
@@ -153,8 +153,10 @@ export async function renderPortfolio(root, initialProjectId) {
         draw();
       });
       body.querySelector("#psRegenBtn").addEventListener("click", async () => {
+        if (editorContent && loadDraft(draftKey())?.value && !window.confirm("Regenerating will replace your current editor content. Continue?")) return;
         const gen = await api.post("/api/studio/generate", { project_id: pid, doc_type: docType });
         editorContent = gen.content_markdown || "";
+        clearDraft(draftKey());
         toast("Template regenerated", "info");
         draw();
       });

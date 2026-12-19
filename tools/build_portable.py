@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-ARCHIVE = DIST / "DevDesk-v3.9.0-portable.zip"
-CHECKSUM_FILE = DIST / "DevDesk-v3.9.0-portable.zip.sha256"
+ARCHIVE = DIST / "DevDesk-v4.0.0-portable.zip"
+CHECKSUM_FILE = DIST / "DevDesk-v4.0.0-portable.zip.sha256"
 
 INCLUDE_DIRS = ("backend", "frontend", "assets", "docs")
 INCLUDE_FILES = (

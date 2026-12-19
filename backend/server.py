@@ -125,6 +125,30 @@ class DevDeskServer(ThreadingHTTPServer):
         self.data_dir_hash = hash_data_dir(self.db_path.parent)
         self.started_at = time.time()
         super().__init__(server_address, DevDeskHandler)
+        self.backfill_missing_stacks()
+
+    def backfill_missing_stacks(self) -> int:
+        """Fill empty stored languages/frameworks using detect_stack() without overwriting manual values."""
+        updated = 0
+        for p in self.db.list_projects():
+            if p.get("languages"):
+                continue
+            p_path = Path(str(p.get("path") or ""))
+            if not p_path.exists() or not p_path.is_dir():
+                continue
+            try:
+                langs, fws = detect_stack(p_path)
+            except OSError:
+                continue
+            if langs or fws:
+                self.db.create_or_update_discovered_project(
+                    name=str(p["name"]),
+                    path=str(p["path"]),
+                    languages=langs,
+                    frameworks=fws or list(p.get("frameworks") or []),
+                )
+                updated += 1
+        return updated
 
     def ensure_initial_discovery(self) -> int:
         if self.db.list_projects():

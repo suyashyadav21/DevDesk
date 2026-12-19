@@ -85,23 +85,32 @@ export async function renderAiQuotas(root) {
       openModal({
         title: "Track AI Service Quota",
         bodyHtml: `
-          <div class="field"><label class="field-label">Service Name</label><input id="qaName" class="input" placeholder="e.g., Google Antigravity" /></div>
-          <div class="field"><label class="field-label">Subscription Plan</label><input id="qaPlan" class="input" placeholder="e.g., Pro" /></div>
-          <div class="field"><label class="field-label">Used Percentage (0–100)</label><input id="qaPct" class="input" type="number" min="0" max="100" value="0" /></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-            <div class="field"><label class="field-label">Reset Schedule</label><input id="qaSched" class="input" placeholder="Weekly / Monthly" /></div>
+            <div class="field"><label class="field-label">Service Name</label><input id="qaName" class="input" placeholder="e.g., Google Antigravity" /></div>
+            <div class="field"><label class="field-label">Subscription Plan</label><input id="qaPlan" class="input" placeholder="e.g., Pro" /></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+            <div class="field"><label class="field-label">Quota Type</label><select id="qaUnit" class="select"><option value="percent">Percentage (%)</option><option value="requests">Requests</option><option value="tokens">Tokens</option><option value="credits">Credits</option><option value="custom">Custom</option></select></div>
+            <div class="field"><label class="field-label">Used Percentage (0–100)</label><input id="qaPct" class="input" type="number" min="0" max="100" step="0.1" value="0" /></div>
+            <div class="field"><label class="field-label">Warn At Remaining %</label><input id="qaWarn" class="input" type="number" min="1" max="90" value="20" /></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="field"><label class="field-label">Reset Schedule</label><select id="qaSched" class="select"><option value="Daily">Daily</option><option value="Weekly" selected>Weekly</option><option value="Monthly">Monthly</option><option value="Custom">Custom</option></select></div>
             <div class="field"><label class="field-label">Next Reset Date</label><input id="qaReset" class="input" type="date" /></div>
           </div>
-          <div class="field"><label class="field-label">Notes</label><input id="qaNotes" class="input" /></div>
+          <div class="field"><label class="field-label">Notes</label><input id="qaNotes" class="input" placeholder="Manual tracking notes (no credentials)" /></div>
         `,
         footerHtml: `<button class="btn" type="button" data-modal-close>Cancel</button><button class="btn btn-primary" type="button" id="qaSave">Save</button>`,
         onMount: (m) => m.querySelector("#qaSave").addEventListener("click", async () => {
           const name = m.querySelector("#qaName").value.trim();
           if (!name) return;
           await api.post("/api/quotas", {
-            service_name: name, plan_name: m.querySelector("#qaPlan").value.trim(),
+            service_name: name,
+            plan_name: m.querySelector("#qaPlan").value.trim(),
+            quota_type: m.querySelector("#qaUnit").value,
             usage_percent: Number(m.querySelector("#qaPct").value) || 0,
-            reset_schedule: m.querySelector("#qaSched").value.trim(),
+            warning_threshold_pct: Number(m.querySelector("#qaWarn").value) || 20,
+            reset_schedule: m.querySelector("#qaSched").value,
             reset_at: m.querySelector("#qaReset").value ? `${m.querySelector("#qaReset").value}T00:00:00` : null,
             notes: m.querySelector("#qaNotes").value.trim(),
           });

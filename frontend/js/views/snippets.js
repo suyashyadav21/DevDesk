@@ -6,20 +6,11 @@
 import { api } from "../api.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
-import { closeModal, copyText, escapeHtml, openModal, toast } from "../ui.js";
+import { closeModal, copyText, escapeHtml, highlightCodeTokens, openModal, toast } from "../ui.js";
 
 const LANGS = ["python", "javascript", "typescript", "rust", "kotlin", "dart", "sql", "powershell", "bash", "html", "css", "json", "yaml", "markdown"];
 
-function highlightCodeSafe(code) {
-  let out = escapeHtml(code || "");
-  out = out.replace(/(\/\/[^\n]*|#[^\n]*)/g, '<span style="color:var(--text-muted)">$1</span>');
-  out = out.replace(/(&quot;[^&]*&quot;|&#39;[^&]*&#39;)/g, '<span style="color:var(--success)">$1</span>');
-  out = out.replace(/\b(def|class|return|import|from|const|let|var|function|async|await|fn|pub|struct|if|else|for|while|try|except|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE)\b/g, '<span style="color:var(--accent)">$1</span>');
-  return out
-    .split("\n")
-    .map((line) => `<span class="code-line">${line || " "}</span>`)
-    .join("");
-}
+const highlightCodeSafe = highlightCodeTokens;
 
 export async function renderSnippets(root) {
   let query = "";

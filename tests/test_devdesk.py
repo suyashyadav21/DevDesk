@@ -410,7 +410,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.9.0")
+        self.assertEqual(health["version"], "4.0.0")
         self.assertEqual(health["schema_version"], 5)
 
         # Add project
@@ -861,6 +861,78 @@ class ReleasePrepV39Tests(unittest.TestCase):
                     self.assertIn("print('v2')", res["diff"])
             res_warnings = [w for w in caught if issubclass(w.category, ResourceWarning)]
             self.assertEqual(res_warnings, [], f"Unexpected ResourceWarnings: {res_warnings}")
+
+
+class ReleaseV40Tests(unittest.TestCase):
+    def test_sidebar_version_is_dynamic_and_not_hardcoded(self) -> None:
+        html = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="sidebarVersionPill"', html)
+        self.assertNotIn(">3.2<", html)
+        app_js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("sidebarVersionPill", app_js)
+
+    def test_syntax_highlighter_single_pass_no_html_corruption(self) -> None:
+        import subprocess
+        ui_js = Path(__file__).resolve().parent.parent / "frontend" / "js" / "ui.js"
+        js_code = f"""
+import {{ highlightCodeTokens }} from {ui_js.as_uri()!r};
+const src = [
+  'import {{ api }} from "./api.js"; // var comment',
+  'const s = "hello var world";',
+  'const x = "<script>alert(1)</script>";',
+  'const n = 42;',
+].join("\\n");
+const out = highlightCodeTokens(src);
+if (out.includes("style=\\"color:<span")) process.exit(2);
+if (out.includes("<script>")) process.exit(3);
+if (!out.includes("&lt;script&gt;alert(1)&lt;/script&gt;")) process.exit(4);
+if (!out.includes("tok-keyword") || !out.includes("tok-string") || !out.includes("tok-comment")) process.exit(5);
+console.log("HIGHLIGHT_OK");
+"""
+        # Use a temporary .mjs file because Node won't run ESM imports directly via -e without --input-type=module
+        proc = subprocess.run(["node", "--input-type=module", "-e", js_code], capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, f"Highlighter test failed: {proc.stderr} {proc.stdout}")
+        self.assertIn("HIGHLIGHT_OK", proc.stdout)
+
+    def test_markdown_preview_compact_no_newline_double_spacing(self) -> None:
+        import subprocess
+        ui_js = Path(__file__).resolve().parent.parent / "frontend" / "js" / "ui.js"
+        js_code = f"""
+import {{ renderSafeMarkdown }} from {ui_js.as_uri()!r};
+const md = "# Title\\n\\nParagraph one.\\n\\n- Item A\\n- Item B\\n\\n<img src=x onerror=alert(1)>";
+const out = renderSafeMarkdown(md);
+if (out.includes("\\n")) process.exit(2);
+if (out.includes("<img")) process.exit(3);
+if (!out.includes("<h2") || !out.includes("<p") || !out.includes("<ul") || !out.includes("<li")) process.exit(4);
+console.log("MARKDOWN_OK");
+"""
+        proc = subprocess.run(["node", "--input-type=module", "-e", js_code], capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, f"Markdown test failed: {proc.stderr} {proc.stdout}")
+        self.assertIn("MARKDOWN_OK", proc.stdout)
+
+    def test_backfill_missing_stacks_populates_empty_languages_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / "empty_proj"
+            p1.mkdir()
+            (p1 / "main.py").write_text("print(1)\n", encoding="utf-8")
+            p2 = Path(tmp) / "manual_proj"
+            p2.mkdir()
+            (p2 / "app.py").write_text("print(2)\n", encoding="utf-8")
+
+            db_path = Path(tmp) / "t.db"
+            db = Database(db_path)
+            db.create_or_update_discovered_project(name="EmptyProj", path=str(p1), languages=[], frameworks=[])
+            db.create_or_update_discovered_project(name="ManualProj", path=str(p2), languages=["Rust"], frameworks=["Custom"])
+
+            server = create_server("127.0.0.1", 0, db_path=db_path)
+            try:
+                projs = {p["name"]: p for p in server.db.list_projects()}
+                self.assertIn("Python", projs["EmptyProj"]["languages"])
+                self.assertEqual(projs["ManualProj"]["languages"], ["Rust"])
+                self.assertEqual(projs["ManualProj"]["frameworks"], ["Custom"])
+            finally:
+                server.jobs.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":
