@@ -5,6 +5,7 @@
  */
 
 import { api } from "../api.js";
+import { clearDraft, loadDraft, saveDraft } from "../drafts.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { closeModal, copyText, escapeHtml, formatRelativeTime, openModal, renderSafeMarkdown, toast } from "../ui.js";
@@ -243,11 +244,12 @@ export async function renderAiHandoff(root, initialProjectId) {
       body.querySelectorAll("[data-hfsec]").forEach((cb) => cb.addEventListener("change", () => { sections[cb.getAttribute("data-hfsec")] = cb.checked; manualEditedText = null; generate(); }));
       body.querySelectorAll("[data-pmode]").forEach((btn) => btn.addEventListener("click", () => { previewMode = btn.getAttribute("data-pmode"); draw(); }));
       body.querySelector("#hfFullBtn").addEventListener("click", () => { fullscreen = !fullscreen; draw(); });
-      body.querySelector("#hfResetEditBtn")?.addEventListener("click", () => { manualEditedText = null; draw(); });
-      body.querySelector("#hfSaveHistBtn").addEventListener("click", () => generate(true));
+      body.querySelector("#hfResetEditBtn")?.addEventListener("click", () => { manualEditedText = null; clearDraft(`handoff:${selectedPid}`); draw(); });
+      body.querySelector("#hfSaveHistBtn").addEventListener("click", () => { clearDraft(`handoff:${selectedPid}`); generate(true); });
       if (previewMode === "raw") {
         body.querySelector("#hfPreview")?.addEventListener("input", (e) => {
           manualEditedText = e.target.value;
+          saveDraft(`handoff:${selectedPid}`, manualEditedText);
           const statsEl = root.querySelector("#hfStats");
           if (statsEl) statsEl.innerHTML = `<span class="badge">${manualEditedText.length.toLocaleString()} chars</span><span class="badge badge-accent">~${Math.max(1, Math.round(manualEditedText.length / 4)).toLocaleString()} tokens</span><span class="badge badge-warning">Edited</span>`;
         });

@@ -328,45 +328,94 @@ def search_project_text(
     }
 
 
+def _unquote_git_path(raw: str) -> str:
+    """Best-effort unquote of Git C-style quoted paths."""
+    s = raw.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        s = s[1:-1]
+        s = s.replace('\\"', '"').replace("\\\\", "\\").replace("\\t", "\t").replace("\\n", "\n")
+    return s
+
+
+def _is_sensitive_diff_path(rel_path: str) -> bool:
+    cleaned = _unquote_git_path(rel_path).replace("\\", "/").strip()
+    if cleaned in ("/dev/null", "dev/null", ""):
+        return False
+    if cleaned.startswith(("a/", "b/")):
+        cleaned = cleaned[2:]
+    parts = [p for p in cleaned.split("/") if p and p != "."]
+    if not parts:
+        return False
+    # Check any parent directory segments against excluded dirs
+    for parent in parts[:-1]:
+        if _is_excluded_entry(parent, True, ""):
+            return True
+    name = parts[-1]
+    return _is_excluded_entry(name, False, Path(name).suffix)
+
+
+def _diff_block_is_sensitive(block_lines: list[str]) -> bool:
+    """Return True if any header line in a unified diff block references a sensitive path."""
+    for ln in block_lines:
+        if ln.startswith("@@ "):
+            break
+        if ln.startswith("diff --git "):
+            # Split quoted or unquoted a/... b/... header conservatively
+            rest = ln[len("diff --git "):].strip()
+            for token_sep in (' "b/', " b/"):
+                if token_sep in rest:
+                    left, right = rest.split(token_sep, 1)
+                    if _is_sensitive_diff_path(left) or _is_sensitive_diff_path("b/" + right):
+                        return True
+                    break
+        elif ln.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
+            path_part = ln.split(" ", 2)[2].strip()
+            if _is_sensitive_diff_path(path_part):
+                return True
+        elif ln.startswith(("--- ", "+++ ")):
+            path_part = ln[4:].strip()
+            if _is_sensitive_diff_path(path_part):
+                return True
+    return False
+
+
 def _filter_sensitive_diff(raw_diff: str) -> tuple[str, int]:
-    """Strip unified diff sections belonging to sensitive or excluded files."""
+    """Strip unified diff sections belonging to sensitive/excluded or renamed-from-sensitive files."""
     if not raw_diff:
         return "", 0
-    kept_blocks: list[str] = []
-    redacted_count = 0
-    current_lines: list[str] = []
-    skip_current = False
-
+    blocks: list[list[str]] = []
+    current: list[str] = []
     for line in raw_diff.splitlines(keepends=True):
         if line.startswith("diff --git "):
-            if current_lines and not skip_current:
-                kept_blocks.append("".join(current_lines))
-            current_lines = [line]
-            skip_current = False
-            # Extract b/<path> segment conservatively
-            parts = line.strip().split(" b/", 1)
-            if len(parts) == 2:
-                rel = parts[1].strip()
-                p = Path(rel)
-                if _is_excluded_entry(p.name, False, p.suffix):
-                    skip_current = True
-                    redacted_count += 1
+            if current:
+                blocks.append(current)
+            current = [line]
         else:
-            current_lines.append(line)
+            current.append(line)
+    if current:
+        blocks.append(current)
 
-    if current_lines and not skip_current:
-        kept_blocks.append("".join(current_lines))
+    kept_blocks: list[str] = []
+    redacted_count = 0
+    for block in blocks:
+        if _diff_block_is_sensitive(block):
+            redacted_count += 1
+        else:
+            kept_blocks.append("".join(block))
     return "".join(kept_blocks), redacted_count
 
 
 def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | None = None) -> dict[str, Any]:
-    """Read-only Git diff output with strict argument arrays, fsmonitor guard & sensitive filtering."""
+    """Read-only Git diff output bounded during collection, with fsmonitor/extdiff guards & sensitive filtering."""
     root = Path(project_root).resolve(strict=True)
     args = [
         "git",
         "-c", "color.ui=false",
         "-c", "core.fsmonitor=false",
         "-c", "core.pager=cat",
+        "-c", "core.quotepath=false",
+        "-c", "diff.external=",
+        "-c", "gc.auto=0",
         "diff",
         "--no-ext-diff",
         "--no-textconv",
@@ -376,27 +425,60 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
     if rel_path:
         _, target = _resolve_safe_rel_path(project_root, rel_path)
         args.extend(["--", target.relative_to(root).as_posix()])
+
+    # Bound stdout collection to avoid reading huge diffs into RAM before truncation.
+    # Allow extra headroom so sensitive blocks skipped later don't prematurely hide safe hunks.
+    collect_limit = MAX_DIFF_CHARS * 4 + 4096
+    raw_chunks: list[bytes] = []
+    collected = 0
+    stream_truncated = False
+    stderr_text = ""
+    returncode = 0
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             args,
             cwd=str(root),
             shell=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=GIT_TIMEOUT_SEC,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             creationflags=CREATE_NO_WINDOW,
         )
-    except subprocess.TimeoutExpired:
-        return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": "Git diff timed out."}
+        assert proc.stdout is not None
+        deadline = time.monotonic() + GIT_TIMEOUT_SEC
+        while True:
+            if time.monotonic() > deadline:
+                proc.kill()
+                proc.wait(timeout=2)
+                return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": "Git diff timed out."}
+            chunk = proc.stdout.read(min(16384, collect_limit - collected + 1))
+            if not chunk:
+                break
+            collected += len(chunk)
+            raw_chunks.append(chunk)
+            if collected > collect_limit:
+                stream_truncated = True
+                proc.kill()
+                break
+        if proc.poll() is None:
+            try:
+                proc.wait(timeout=max(0.5, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+                return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": "Git diff timed out."}
+        returncode = proc.returncode or 0
+        if not stream_truncated and proc.stderr is not None:
+            stderr_text = proc.stderr.read(4096).decode("utf-8", errors="replace").strip()
     except OSError as exc:
         return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": str(exc)}
 
-    out, redacted_files = _filter_sensitive_diff(proc.stdout or "")
-    truncated = len(out) > MAX_DIFF_CHARS
-    if truncated:
+    raw_text = b"".join(raw_chunks).decode("utf-8", errors="replace")
+    out, redacted_files = _filter_sensitive_diff(raw_text)
+    truncated = stream_truncated or len(out) > MAX_DIFF_CHARS
+    if len(out) > MAX_DIFF_CHARS:
         out = out[:MAX_DIFF_CHARS] + "\n... (diff truncated at 80 KB safety limit)"
+    elif stream_truncated:
+        out = out + "\n... (diff output bounded during collection)"
     added = sum(1 for ln in out.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
     removed = sum(1 for ln in out.splitlines() if ln.startswith("-") and not ln.startswith("---"))
     return {
@@ -407,5 +489,5 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
         "removed": removed,
         "redacted_files": redacted_files,
         "truncated": truncated,
-        "error": (proc.stderr or "").strip() if proc.returncode != 0 else None,
+        "error": stderr_text if (returncode != 0 and not stream_truncated) else None,
     }

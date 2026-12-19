@@ -5,6 +5,7 @@
  */
 
 import { api } from "../api.js";
+import { clearDraft, loadDraft, saveDraft } from "../drafts.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 import { closeModal, copyText, escapeHtml, formatRelativeTime, openModal, renderSafeMarkdown, toast } from "../ui.js";
@@ -35,6 +36,8 @@ export async function renderPortfolio(root, initialProjectId) {
   let editorContent = "";
   let activeDraftId = null;
   let docTypes = [];
+  let draftSaveTimer = null;
+  const draftKey = () => `portfolio:${pid}:${docType}`;
 
   const draw = async () => {
     const [portData, draftData] = await Promise.all([
@@ -100,6 +103,7 @@ export async function renderPortfolio(root, initialProjectId) {
           const title = m.querySelector("#sdTitle").value.trim() || defaultTitle;
           const res = await api.post("/api/studio/drafts", { project_id: pid, doc_type: docType, title, content_markdown: editorContent });
           activeDraftId = res.draft.id;
+          clearDraft(draftKey());
           closeModal(); toast("Draft saved", "success"); draw();
         }),
       });
@@ -107,7 +111,10 @@ export async function renderPortfolio(root, initialProjectId) {
 
     const body = root.querySelector("#psBody");
     if (activeTab === "studio") {
+      const recovered = loadDraft(draftKey());
+      const showRecovery = recovered && recovered.value && recovered.value !== editorContent;
       body.innerHTML = `
+        ${showRecovery ? `<div class="notice warning" id="psRecoverBanner" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px"><span><strong>Recovered unsaved draft</strong> from ${escapeHtml(new Date(recovered.saved_at).toLocaleString())}.</span><span style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" type="button" id="psRestoreDraftBtn">Restore</button><button class="btn btn-sm" type="button" id="psDiscardDraftBtn">Discard</button></span></div>` : ""}
         <div class="toolbar" style="margin-bottom:10px">
           <div class="toolbar-group">
             <select id="psDocSel" class="select" style="min-width:230px">${docTypes.map((d) => `<option value="${escapeHtml(d.id)}" ${d.id === docType ? "selected" : ""}>${escapeHtml(d.label)}</option>`).join("")}</select>
@@ -128,6 +135,17 @@ export async function renderPortfolio(root, initialProjectId) {
           ${previewMode !== "raw" ? `<div id="psPreview" class="ctx-preview" style="font-family:var(--font-sans);min-height:460px">${renderSafeMarkdown(editorContent)}</div>` : ""}
         </div>
       `;
+      body.querySelector("#psRestoreDraftBtn")?.addEventListener("click", () => {
+        const rec = loadDraft(draftKey());
+        if (rec?.value) editorContent = rec.value;
+        toast("Recovery draft restored", "info");
+        draw();
+      });
+      body.querySelector("#psDiscardDraftBtn")?.addEventListener("click", () => {
+        clearDraft(draftKey());
+        toast("Recovery draft discarded", "info");
+        draw();
+      });
       body.querySelector("#psDocSel").addEventListener("change", async (e) => {
         docType = e.target.value; activeDraftId = null;
         const gen = await api.post("/api/studio/generate", { project_id: pid, doc_type: docType });
@@ -147,6 +165,8 @@ export async function renderPortfolio(root, initialProjectId) {
         if (pv) pv.innerHTML = renderSafeMarkdown(editorContent);
         body.querySelector("#psCharStat").textContent = `${editorContent.length.toLocaleString()} chars`;
         body.querySelector("#psTokStat").textContent = `~${Math.max(0, Math.round(editorContent.length / 4)).toLocaleString()} tok`;
+        clearTimeout(draftSaveTimer);
+        draftSaveTimer = setTimeout(() => saveDraft(draftKey(), editorContent), 450);
       });
     } else if (activeTab === "drafts") {
       body.innerHTML = drafts.length ? `<div class="list-stack">${drafts.map((d) => `

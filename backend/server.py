@@ -108,7 +108,10 @@ class DevDeskServer(ThreadingHTTPServer):
         *,
         db_path: Path | str = DEFAULT_DB_PATH,
         backup_dir: Path | str = DEFAULT_BACKUP_DIR,
+        instance_nonce: str | None = None,
     ) -> None:
+        from .instance import generate_instance_nonce, hash_data_dir
+
         self.db_path = Path(db_path)
         self.backup_dir = Path(backup_dir)
         self.db = Database(self.db_path)
@@ -118,6 +121,8 @@ class DevDeskServer(ThreadingHTTPServer):
         self.git_cache = GitStatusCache()
         self.jobs = JobManager(max_workers=3)
         self.csrf_token = generate_csrf_token()
+        self.instance_nonce = instance_nonce or generate_instance_nonce()
+        self.data_dir_hash = hash_data_dir(self.db_path.parent)
         self.started_at = time.time()
         super().__init__(server_address, DevDeskHandler)
 
@@ -147,6 +152,7 @@ class DevDeskServer(ThreadingHTTPServer):
 class DevDeskHandler(BaseHTTPRequestHandler):
     server: DevDeskServer  # type: ignore[assignment]
     protocol_version = "HTTP/1.1"
+    timeout = 15
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         pass
@@ -330,6 +336,8 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     "version": APP_VERSION,
                     "schema_version": db.schema_version(),
                     "uptime_sec": round(time.time() - self.server.started_at, 1),
+                    "instance_nonce": self.server.instance_nonce,
+                    "data_dir_hash": self.server.data_dir_hash,
                 },
             )
             return
@@ -1687,5 +1695,11 @@ def create_server(
     port: int = 0,
     db_path: Path | str = DEFAULT_DB_PATH,
     backup_dir: Path | str = DEFAULT_BACKUP_DIR,
+    instance_nonce: str | None = None,
 ) -> DevDeskServer:
-    return DevDeskServer((host, port), db_path=db_path, backup_dir=backup_dir)
+    return DevDeskServer(
+        (host, port),
+        db_path=db_path,
+        backup_dir=backup_dir,
+        instance_nonce=instance_nonce,
+    )

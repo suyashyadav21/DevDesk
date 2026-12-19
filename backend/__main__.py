@@ -12,10 +12,13 @@ import time
 import webbrowser
 from pathlib import Path
 
-from .config import APP_NAME, APP_VERSION, DEFAULT_PORT, HOST, MAX_PORT_ATTEMPTS
+from .config import APP_NAME, APP_VERSION, DEFAULT_DATA_DIR, DEFAULT_DB_PATH, DEFAULT_PORT, HOST, MAX_PORT_ATTEMPTS
 from .instance import (
+    DEFAULT_INSTANCE_FILE,
+    SingleInstanceLock,
     clear_instance_file,
     detect_existing_instance,
+    hash_data_dir,
     verify_devdesk_health,
     write_instance_file,
 )
@@ -61,10 +64,22 @@ def _open_window(url: str, *, app_mode: bool = False) -> None:
     webbrowser.open(url)
 
 
-def _wait_ready_and_open(port: int, url: str, *, app_mode: bool) -> None:
+def _wait_ready_and_open(
+    port: int,
+    url: str,
+    *,
+    app_mode: bool,
+    expected_nonce: str | None = None,
+    expected_data_dir_hash: str | None = None,
+) -> None:
     deadline = time.time() + 5.0
     while time.time() < deadline:
-        if verify_devdesk_health(port, timeout=0.4):
+        if verify_devdesk_health(
+            port,
+            timeout=0.4,
+            expected_nonce=expected_nonce,
+            expected_data_dir_hash=expected_data_dir_hash,
+        ):
             _open_window(url, app_mode=app_mode)
             return
         time.sleep(0.15)
@@ -78,46 +93,81 @@ def main() -> int:
     parser.add_argument("--app", action="store_true", help="Open in standalone Edge/Chrome app window if available")
     args = parser.parse_args()
 
-    # Reuse verified existing DevDesk instance instead of spawning duplicates
-    existing = detect_existing_instance()
-    if existing:
-        url = existing["url"]
-        print(f"  {APP_NAME} is already running at {url} (PID {existing.get('pid')}).")
+    data_dir = DEFAULT_DB_PATH.parent if DEFAULT_DB_PATH.parent else DEFAULT_DATA_DIR
+    instance_file = data_dir / "devdesk.instance.json"
+    dd_hash = hash_data_dir(data_dir)
+    lock = SingleInstanceLock(data_dir)
+
+    if not lock.acquire():
+        # Another process holds the OS lock for this data directory — wait briefly for its verified health
+        deadline = time.time() + 3.0
+        existing = None
+        while time.time() < deadline:
+            existing = detect_existing_instance(instance_file, expected_data_dir_hash=dd_hash)
+            if existing:
+                break
+            time.sleep(0.15)
+        if existing:
+            url = existing["url"]
+            print(f"  {APP_NAME} is already running at {url} (PID {existing.get('pid')}).")
+            if not args.no_browser:
+                _open_window(url, app_mode=args.app)
+            return 0
+        print(f"  Another {APP_NAME} instance is starting for {data_dir}. Exiting to avoid duplicate server.")
+        return 1
+
+    server = None
+    try:
+        # Clean up any stale metadata left behind after a crash
+        existing = detect_existing_instance(instance_file, expected_data_dir_hash=dd_hash)
+        if existing:
+            url = existing["url"]
+            print(f"  {APP_NAME} is already running at {url} (PID {existing.get('pid')}).")
+            if not args.no_browser:
+                _open_window(url, app_mode=args.app)
+            return 0
+
+        server = find_available_server(args.port)
+        url = f"http://{HOST}:{server.server_port}"
+        write_instance_file(
+            server.server_port,
+            instance_file,
+            instance_nonce=server.instance_nonce,
+            data_dir_hash=server.data_dir_hash,
+        )
+
+        try:
+            discovered = server.ensure_initial_discovery()
+        except Exception:
+            discovered = 0
+
+        print(f"  {APP_NAME} v{APP_VERSION}")
+        print(f"  Local URL : {url}")
+        if discovered:
+            print(f"  Discovered: {discovered} Git repository(ies)")
+        print("  Press Ctrl+C to stop.\n")
+
         if not args.no_browser:
-            _open_window(url, app_mode=args.app)
-        return 0
+            threading.Thread(
+                target=_wait_ready_and_open,
+                args=(server.server_port, url),
+                kwargs={
+                    "app_mode": args.app,
+                    "expected_nonce": server.instance_nonce,
+                    "expected_data_dir_hash": server.data_dir_hash,
+                },
+                daemon=True,
+            ).start()
 
-    server = find_available_server(args.port)
-    url = f"http://{HOST}:{server.server_port}"
-    write_instance_file(server.server_port)
-
-    try:
-        discovered = server.ensure_initial_discovery()
-    except Exception:
-        discovered = 0
-
-    print(f"  {APP_NAME} v{APP_VERSION}")
-    print(f"  Local URL : {url}")
-    if discovered:
-        print(f"  Discovered: {discovered} Git repository(ies)")
-    print("  Press Ctrl+C to stop.\n")
-
-    if not args.no_browser:
-        threading.Thread(
-            target=_wait_ready_and_open,
-            args=(server.server_port, url),
-            kwargs={"app_mode": args.app},
-            daemon=True,
-        ).start()
-
-    try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down DevDesk...")
     finally:
-        clear_instance_file()
-        server.jobs.shutdown()
-        server.server_close()
+        clear_instance_file(instance_file)
+        if server is not None:
+            server.jobs.shutdown()
+            server.server_close()
+        lock.release()
     return 0
 
 

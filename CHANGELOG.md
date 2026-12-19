@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.8.0 — 2026-12-20
+
+### Release Blocker Resolution
+- **Atomic OS-Level Single-Instance Lock** (`backend/instance.py`, `backend/__main__.py`, `backend/server.py`): Added `SingleInstanceLock` using Windows Named Mutex (`Local\DevDesk_<sha256>`) via `ctypes` kernel32 (with POSIX `fcntl.flock` fallback) scoped to the resolved data directory. `/api/health` now exposes per-instance `instance_nonce` and `data_dir_hash`; reusing an existing instance requires constant-time nonce & hash verification instead of trusting `app == "DevDesk"` alone.
+- **Git Diff Hardening & Bounded Collection** (`backend/code_explorer.py`): Hardened `_filter_sensitive_diff()` to strip renamed-from-sensitive files (`rename from`/`rename to`/`copy from`/`copy to`), C-quoted Git paths, and excluded parent directories. Replaced unbounded `capture_output=True` in `get_git_diff()` with bounded streaming `Popen` collection and added `-c core.quotepath=false -c diff.external=`.
+- **HTTP Request Read Timeout** (`backend/server.py`): Set `DevDeskHandler.timeout = 15` to prevent stalled loopback connections from holding threads indefinitely.
+- **Double-Read Fix on Error Responses** (`backend/server.py`): Tracked `self._body_read` per request so `_send_error_json()` never re-drains already-consumed request bodies (eliminating hang / `WinError 10053` on `400` responses).
+- **Draft Recovery Integration** (`frontend/js/views/portfolio.js`, `frontend/js/views/ai_handoff.js`): Wired `saveDraft`, `loadDraft`, and `clearDraft` into Portfolio Studio Pro (with non-destructive Restore/Discard recovery banner) and AI Handoff Center manual prompt edits.
+- **Release Acceptance Checklist**: Added `RELEASE_CHECKLIST.md`. Verified disposable v3→v5 migration against backup copy of `data/devdesk.db` and clean portable launch from a path containing spaces and Unicode (`DevDesk Portable Tést 3.8`).
+
 ## v3.7.0 — 2026-12-20
 
 ### Security & Reliability Hardening

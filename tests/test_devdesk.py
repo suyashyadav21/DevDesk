@@ -410,7 +410,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.7.0")
+        self.assertEqual(health["version"], "3.8.0")
         self.assertEqual(health["schema_version"], 5)
 
         # Add project
@@ -660,6 +660,136 @@ class SecurityAuditV37Tests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(req, timeout=5)
             self.assertEqual(ctx.exception.code, 400)
+        finally:
+            server.jobs.shutdown()
+            server.shutdown()
+            server.server_close()
+
+
+class ReleaseBlockerV38Tests(unittest.TestCase):
+    def test_concurrent_single_instance_mutex_windows(self) -> None:
+        import subprocess
+        import sys
+        from backend.instance import SingleInstanceLock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            unicode_dir = Path(tmp) / "DevDesk Tést Dir"
+            unicode_dir.mkdir(parents=True, exist_ok=True)
+            lock = SingleInstanceLock(unicode_dir)
+            self.assertTrue(lock.acquire())
+            try:
+                # Spawn a real second process competing for the same OS lock
+                code = (
+                    f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parent.parent)!r}); "
+                    f"from pathlib import Path; from backend.instance import SingleInstanceLock; "
+                    f"lk = SingleInstanceLock(Path({str(unicode_dir)!r})); "
+                    f"sys.exit(0 if lk.acquire() else 42)"
+                )
+                proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+                self.assertEqual(proc.returncode, 42, f"Expected lock contention exit 42, got {proc.returncode}: {proc.stderr}")
+            finally:
+                lock.release()
+            # After release, another process can acquire cleanly
+            proc2 = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+            self.assertEqual(proc2.returncode, 0, f"Expected clean re-acquire exit 0, got {proc2.returncode}: {proc2.stderr}")
+
+    def test_nonce_ownership_rejects_generic_health(self) -> None:
+        from backend.instance import detect_existing_instance, hash_data_dir, verify_devdesk_health, write_instance_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dd = Path(tmp)
+            inst_file = dd / "devdesk.instance.json"
+            server = create_server("127.0.0.1", 0, db_path=dd / "t.db")
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                port = server.server_port
+                # Mismatched nonce must be rejected even though app == DevDesk
+                self.assertIsNone(verify_devdesk_health(port, expected_nonce="0" * 32))
+                # Mismatched data_dir_hash must be rejected
+                self.assertIsNone(verify_devdesk_health(port, expected_data_dir_hash="f" * 24))
+                # Valid nonce + hash must succeed
+                self.assertIsNotNone(
+                    verify_devdesk_health(
+                        port,
+                        expected_nonce=server.instance_nonce,
+                        expected_data_dir_hash=server.data_dir_hash,
+                    )
+                )
+                # Legacy metadata without nonce must be rejected and cleared
+                inst_file.write_text(json.dumps({"app": "DevDesk", "port": port}), encoding="utf-8")
+                self.assertIsNone(detect_existing_instance(inst_file, expected_data_dir_hash=hash_data_dir(dd)))
+                self.assertFalse(inst_file.exists())
+                # Valid nonce metadata must be accepted
+                write_instance_file(port, inst_file, instance_nonce=server.instance_nonce, data_dir_hash=server.data_dir_hash)
+                found = detect_existing_instance(inst_file, expected_data_dir_hash=server.data_dir_hash)
+                self.assertIsNotNone(found)
+                self.assertEqual(found["port"], port)
+            finally:
+                server.jobs.shutdown()
+                server.shutdown()
+                server.server_close()
+
+    def test_git_diff_blocks_renamed_and_quoted_sensitive_files(self) -> None:
+        from backend.code_explorer import _filter_sensitive_diff
+
+        sample = (
+            "diff --git a/.env b/safe.txt\n"
+            "similarity index 100%\n"
+            "rename from .env\n"
+            "rename to safe.txt\n"
+            "--- a/.env\n"
+            "+++ b/safe.txt\n"
+            "@@ -1 +1 @@\n"
+            "-SECRET=abc\n"
+            "+SECRET=xyz\n"
+            'diff --git "a/dir with spaces/.env" "b/dir with spaces/.env"\n'
+            "--- \"a/dir with spaces/.env\"\n"
+            "+++ \"b/dir with spaces/.env\"\n"
+            "@@ -1 +1 @@\n"
+            "-TOKEN=123\n"
+            "+TOKEN=456\n"
+            "diff --git a/node_modules/pkg/index.js b/node_modules/pkg/index.js\n"
+            "--- a/node_modules/pkg/index.js\n"
+            "+++ b/node_modules/pkg/index.js\n"
+            "@@ -1 +1 @@\n"
+            "-x\n"
+            "+y\n"
+            "diff --git a/app.py b/app.py\n"
+            "--- a/app.py\n"
+            "+++ b/app.py\n"
+            "@@ -1 +1 @@\n"
+            "-print(1)\n"
+            "+print(2)\n"
+        )
+        filtered, redacted = _filter_sensitive_diff(sample)
+        self.assertEqual(redacted, 3)
+        self.assertNotIn("SECRET=", filtered)
+        self.assertNotIn("TOKEN=", filtered)
+        self.assertNotIn("node_modules", filtered)
+        self.assertIn("print(2)", filtered)
+
+    def test_http_request_timeout_and_bad_content_length(self) -> None:
+        import http.client
+        from backend.server import DevDeskHandler
+
+        self.assertGreater(DevDeskHandler.timeout, 0)
+        server = create_server("127.0.0.1", 0, db_path=Path(tempfile.mkdtemp()) / "api.db")
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            conn.request(
+                "POST",
+                "/api/projects/manual",
+                body=b"",
+                headers={"X-DevDesk-CSRF": server.csrf_token, "Content-Length": "abc"},
+            )
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 400)
+            payload = json.loads(resp.read().decode("utf-8"))
+            self.assertIn("error", payload)
+            conn.close()
         finally:
             server.jobs.shutdown()
             server.shutdown()
