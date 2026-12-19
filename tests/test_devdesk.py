@@ -300,12 +300,44 @@ class DiscoveryGitAndStorageTests(unittest.TestCase):
             self.assertIn("HTML/CSS", langs)
 
     def test_secret_warning_heuristic_and_local_date(self) -> None:
+        from datetime import datetime as real_datetime, timedelta, timezone
+        from unittest.mock import patch
         from backend.security import detect_likely_secrets
         from backend.server import _commit_local_date
 
         self.assertTrue(detect_likely_secrets("token: ghp_1234567890abcdefghijklmnop"))
         self.assertEqual(detect_likely_secrets("Normal description of a Python app"), [])
-        self.assertEqual(_commit_local_date("2026-12-20T01:30:00+05:30"), "2026-12-20")
+
+        sample_ist = "2026-12-20T01:30:00+05:30"
+        sample_utc = "2026-12-19T20:00:00+00:00"
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+
+        # Matches current machine's local timezone semantics
+        self.assertEqual(
+            _commit_local_date(sample_ist),
+            real_datetime.fromisoformat(sample_ist).astimezone().date().isoformat(),
+        )
+
+        # Explicit deterministic timezone-boundary checks (UTC vs IST)
+        class _FixedTzDatetime(real_datetime):
+            _target_tz = timezone.utc
+
+            def astimezone(self, tz=None):
+                return super().astimezone(self._target_tz if tz is None else tz)
+
+        _FixedTzDatetime._target_tz = timezone.utc
+        with patch("backend.server.datetime", _FixedTzDatetime):
+            self.assertEqual(_commit_local_date(sample_ist), "2026-12-19")
+            self.assertEqual(_commit_local_date(sample_utc), "2026-12-19")
+
+        _FixedTzDatetime._target_tz = ist_tz
+        with patch("backend.server.datetime", _FixedTzDatetime):
+            self.assertEqual(_commit_local_date(sample_ist), "2026-12-20")
+            self.assertEqual(_commit_local_date(sample_utc), "2026-12-20")
+
+        # Naive ISO and empty input handling
+        self.assertEqual(_commit_local_date("2026-12-20T01:30:00"), "2026-12-20")
+        self.assertEqual(_commit_local_date(""), "")
 
 
 class HandoffAndJobsTests(unittest.TestCase):
