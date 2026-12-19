@@ -13,7 +13,7 @@ export const ACCENT_PRESETS = [
 ];
 
 export const state = {
-  app: { name: "DevDesk", version: "3.4.0", schema_version: 4 },
+  app: { name: "DevDesk", version: "3.5.0", schema_version: 5 },
   settings: {
     display_name: "Suyash",
     discovery_dir: "C:\\Projects",
@@ -135,6 +135,7 @@ export function parseHash() {
     "dependencies",
     "intelligence",
     "explorer",
+    "activity",
     "focus",
     "storage",
     "system",

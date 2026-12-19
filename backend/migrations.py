@@ -480,11 +480,31 @@ def _migration_4(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migration_5(conn: sqlite3.Connection) -> None:
+    """DevDesk v3.5.0 Portfolio Studio Pro drafts schema."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS portfolio_drafts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER,
+            doc_type TEXT NOT NULL DEFAULT 'github_readme',
+            title TEXT NOT NULL,
+            content_markdown TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_portfolio_drafts_proj ON portfolio_drafts(project_id);
+        """
+    )
+
+
 MIGRATIONS = [
     (1, "Baseline v1.0 schema", _migration_1),
     (2, "DevDesk v2.0 schema expansion", _migration_2),
     (3, "DevDesk v3.0 Personal Developer OS schema", _migration_3),
     (4, "DevDesk v3.3 Unified AI Productivity Center schema", _migration_4),
+    (5, "DevDesk v3.5 Portfolio Studio Pro schema", _migration_5),
 ]
 
 

@@ -1,27 +1,23 @@
-# DevDesk v3.4.0 — Build Report
+# DevDesk v3.5.0 — Build Report
 
 **Date:** 2026-12-20  
-**Version:** 3.4.0 (SQLite schema v4)  
-**Baseline:** DevDesk v3.3.0 (`main`)  
+**Version:** 3.5.0 (SQLite schema v5)  
+**Baseline:** DevDesk v3.4.0 (`main`)  
 **Workspace:** `C:\Projects\DevDesk`
 
 ## Completed Objectives
-1. **Project Intelligence Center** (`backend/project_intel.py`, `frontend/js/views/intelligence.js`): Bounded read-only inspection (`max_files=500`, `max_depth=4`, 120s cache with explicit refresh) reporting structure, LOC, documentation, tooling, testing, Git readiness, management counts, and deterministic recommendations.
-2. **Local Code Explorer** (`backend/code_explorer.py`, `frontend/js/views/code_explorer.js`): Read-only lazy-loaded file tree, safe syntax-highlighted source viewer with line numbers, word wrap, safe Markdown preview, bounded literal project-wide search (max 600 files / 120 matches / depth 6), and read-only staged/unstaged Git diff viewer (80 KB cap).
-3. **AI Context Integration**: Integrated AI Context Basket panel right inside Code Explorer — add/remove files or diffs, live char/approx token budget bar, copy Markdown, or save directly as a linked AI Workflow.
+1. **Portfolio Studio Pro** (`backend/studio.py`, `frontend/js/views/portfolio.js`): 12 deterministic offline templates, split-pane editor + safe live Markdown preview, char/approx token counters, persistent drafts (`portfolio_drafts`), copy/export `.md`, and transparent readiness checklist.
+2. **Unified Developer Activity Timeline** (`backend/activity.py`, `frontend/js/views/activity.js`): Deduplicated chronological feed aggregating Git commits, completed tasks, focus sessions, AI workflows (excluding duplicate linked handoffs), standalone handoffs, journal entries, knowledge entries, and portfolio drafts. Includes heatmap, filters, search, and copyable review summary.
+3. **Advanced Developer Analytics** (`frontend/js/views/analytics.js`, `/api/analytics`): Extended with AI workflows by agent, agent tasks by status, overdue tasks, Knowledge Base by category, and Snippets/Drafts distributions using strictly real local data.
 
-## Security & Limits
-- Every path resolved strictly inside the registered project root.
-- Rejects traversal (`..`), absolute paths, null bytes, symlinks, Windows junctions/reparse points, excluded dirs (`.git`, `node_modules`, `.venv`, `build`, `dist`, `target`, `__pycache__`), sensitive files (`.env*`, keys, credentials, `.db`, `.log`), files `> 512 KB`, and binary content (null bytes).
-
-## Database Preservation
-- Pre-v3.4 consistent SQLite backup saved at `data/backups/devdesk-pre-v3.4-backup.db` (`184,320` bytes, schema v4).
-- No schema changes; all user data preserved intact.
+## Database Migration & Preservation
+- **Schema v5** (`backend/migrations.py`): Added `portfolio_drafts` table (included in `export_data()` and `universal_search()`).
+- Pre-v3.5 consistent SQLite backup saved at `data/backups/devdesk-pre-v3.5-backup.db` (`184,320` bytes, schema v4).
 
 ## Verification
 - `node --check` passed on every ES module under `frontend/js/`.
-- Automated `unittest` suite expanded with 6 dedicated `CodeExplorerAndIntelTests` methods.
-- Portable distribution rebuilt at `dist/DevDesk-v3.4.0-portable.zip`.
+- Automated `unittest` suite expanded with `StudioAndActivityTests` (12 template generation, draft CRUD/search/export, activity aggregation & deduplication) and schema v5 migration verification.
+- Portable distribution rebuilt at `dist/DevDesk-v3.5.0-portable.zip`.
 - **Visual browser verification**: Not performed in this session (no screenshots captured).
 
 ## Launch Instructions

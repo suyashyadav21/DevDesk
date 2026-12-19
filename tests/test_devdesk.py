@@ -98,7 +98,7 @@ class MigrationAndPreservationTests(unittest.TestCase):
             src_conn.close()
 
             db = Database(copy_db)
-            self.assertEqual(db.schema_version(), 4)
+            self.assertEqual(db.schema_version(), 5)
             self.assertEqual(len(db.list_projects()), before_projects)
             self.assertEqual(len(db.list_commands()), before_commands)
             # Re-running initialization is idempotent
@@ -410,8 +410,8 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.4.0")
-        self.assertEqual(health["schema_version"], 4)
+        self.assertEqual(health["version"], "3.5.0")
+        self.assertEqual(health["schema_version"], 5)
 
         # Add project
         st, pr = self._req("POST", "/api/projects", {"path": str(self.repo_path), "name": "Demo"})
@@ -532,6 +532,43 @@ class CodeExplorerAndIntelTests(unittest.TestCase):
             self.assertTrue(rep["repository"]["is_dirty"])
             self.assertGreater(rep["structure"]["approx_loc"], 0)
             self.assertTrue(any("Uncommitted" in r["message"] for r in rep["recommendations"]))
+
+
+class StudioAndActivityTests(unittest.TestCase):
+    def test_studio_drafts_and_all_12_templates(self) -> None:
+        from backend.studio import DOC_TYPES, StudioRepository, generate_studio_document
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(Path(tmp) / "st.db")
+            studio = StudioRepository(db)
+            self.assertEqual(len(DOC_TYPES), 12)
+            for dt in DOC_TYPES:
+                md = generate_studio_document(doc_type=dt["id"], project={"name": "Demo"}, profile={}, intel={})
+                self.assertIn("Demo", md)
+            dr = studio.create_draft({"doc_type": "case_study", "title": "My Case Study", "content_markdown": "# Case"})
+            self.assertEqual(len(studio.list_drafts(query="Case Study")), 1)
+            upd = studio.update_draft(dr["id"], {"title": "Renamed Case"})
+            self.assertEqual(upd["title"], "Renamed Case")
+            self.assertTrue(any(h["kind"] == "portfolio" for h in db.universal_search("Renamed Case")))
+            self.assertIn("portfolio_drafts", db.export_data())
+            self.assertTrue(studio.delete_draft(dr["id"]))
+
+    def test_activity_aggregation_and_deduplication(self) -> None:
+        from backend.activity import aggregate_activity
+        from backend.ai_center import AICenterRepository
+        from backend.db_v3 import V3Repository
+        from backend.studio import StudioRepository
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(Path(tmp) / "act.db")
+            v3 = V3Repository(db)
+            aic = AICenterRepository(db, v3)
+            studio = StudioRepository(db)
+            # Workflow creates linked handoff — aggregator MUST deduplicate them into 1 event
+            aic.create_workflow({"agent_id": "antigravity", "objective": "Build Timeline", "prompt_markdown": "# P", "create_handoff": True, "create_agent_task": True})
+            studio.create_draft({"doc_type": "github_readme", "title": "README Draft", "content_markdown": "# Hi"})
+            res = aggregate_activity(db=db, v3=v3, ai_center=aic, studio=studio, git_map={}, days=30)
+            self.assertEqual(res["summary"]["workflows"], 1)
+            self.assertEqual(sum(1 for e in res["events"] if e["kind"] == "handoff"), 0)
+            self.assertEqual(res["summary"]["drafts"], 1)
 
 
 if __name__ == "__main__":

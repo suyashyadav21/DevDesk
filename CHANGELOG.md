@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.5.0 — 2026-12-20
+
+### Added
+- **Portfolio Studio Pro** (`backend/studio.py`, `frontend/js/views/portfolio.js`): 12 deterministic offline document templates, split-pane Markdown editor & safe live preview, char/approx token counters, persistent drafts (`portfolio_drafts`), export `.md`, and transparent readiness checklist.
+- **Unified Developer Activity Timeline** (`backend/activity.py`, `frontend/js/views/activity.js`): Deduplicated chronological feed across Git commits, completed tasks, focus sessions, AI workflows/handoffs, journal entries, knowledge entries, and portfolio drafts with date/project/type filters, search, heatmap, and copyable review summary.
+- **Advanced Developer Analytics** (`frontend/js/views/analytics.js`): Extended with AI workflow/agent-task breakdowns, Knowledge Base/Snippet/Draft distributions, overdue task counts, and compact bar visualizations using real local data only.
+- **Schema Migration v5** (`backend/migrations.py`): Adds `portfolio_drafts`, included in `export_data()` and `universal_search()`.
+
 ## v3.4.0 — 2026-12-20
 
 ### Added

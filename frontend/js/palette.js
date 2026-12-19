@@ -123,7 +123,7 @@ export function openPalette(hooks = {}) {
         project: "projects", note: "fileText", task: "tasks", command: "copy",
         milestone: "flag", handoff: "sparkles", agent: "cpu", agent_task: "tasks",
         quota: "barChart", knowledge: "fileText", snippet: "terminal",
-        journal: "flag", workspace: "play", workflow: "sparkles", plan: "flag",
+        journal: "flag", workspace: "play", workflow: "sparkles", plan: "flag", portfolio: "briefcase",
       };
       const remote = (res.results || []).map((r) => ({
         group: r.kind.charAt(0).toUpperCase() + r.kind.slice(1) + "s",

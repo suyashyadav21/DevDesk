@@ -14,9 +14,11 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .actions import open_in_explorer, open_in_powershell
+from .activity import aggregate_activity
 from .ai_center import AICenterRepository
 from .code_explorer import get_git_diff, list_directory, read_source_file, search_project_text
 from .project_intel import build_project_intelligence
+from .studio import DOC_TYPES as STUDIO_DOC_TYPES, StudioRepository, generate_studio_document
 from .backup import (
     build_json_export_payload,
     create_sqlite_backup,
@@ -111,6 +113,7 @@ class DevDeskServer(ThreadingHTTPServer):
         self.db = Database(self.db_path)
         self.v3 = V3Repository(self.db)
         self.ai_center = AICenterRepository(self.db, self.v3)
+        self.studio = StudioRepository(self.db)
         self.git_cache = GitStatusCache()
         self.jobs = JobManager(max_workers=3)
         self.csrf_token = generate_csrf_token()
@@ -608,13 +611,19 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             tasks = db.list_tasks()
             milestones = db.list_milestones()
             focus = db.get_focus_totals()
+            v3 = self.server.v3
+            workflows = self.server.ai_center.list_workflows()
+            agent_tasks = v3.list_agent_tasks()
+            knowledge = v3.list_knowledge()
+            snippets = v3.list_snippets()
+            drafts = self.server.studio.list_drafts()
+            journal = v3.list_journal(limit=100)
 
             by_status: dict[str, int] = {}
             by_lang: dict[str, int] = {}
             today = datetime.now().astimezone().date()
             range_raw = query.get("days", ["30"])[0]
-            trend_days = int(range_raw) if range_raw.isdigit() else 30
-            trend_days = max(7, min(trend_days, 90))
+            trend_days = max(7, min(int(range_raw) if range_raw.isdigit() else 30, 90))
             commit_trend = {(today - timedelta(days=i)).isoformat(): 0 for i in range(trend_days - 1, -1, -1)}
 
             for p in projects:
@@ -634,6 +643,22 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                     if d in completed_by_day:
                         completed_by_day[d] += 1
 
+            wf_by_agent: dict[str, int] = {}
+            for w in workflows:
+                wf_by_agent[w["agent_id"]] = wf_by_agent.get(w["agent_id"], 0) + 1
+            at_by_status: dict[str, int] = {}
+            for at in agent_tasks:
+                at_by_status[at["status"]] = at_by_status.get(at["status"], 0) + 1
+            kb_by_cat: dict[str, int] = {}
+            for k in knowledge:
+                kb_by_cat[k["category"]] = kb_by_cat.get(k["category"], 0) + 1
+            sn_by_lang: dict[str, int] = {}
+            for sn in snippets:
+                sn_by_lang[sn["language"]] = sn_by_lang.get(sn["language"], 0) + 1
+            drafts_by_type: dict[str, int] = {}
+            for dr in drafts:
+                drafts_by_type[dr["doc_type"]] = drafts_by_type.get(dr["doc_type"], 0) + 1
+
             self._send_json(
                 HTTPStatus.OK,
                 {
@@ -647,10 +672,26 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                         "total": len(tasks),
                         "pending": sum(1 for t in tasks if t["status"] == "pending"),
                         "completed": sum(1 for t in tasks if t["status"] == "completed"),
+                        "overdue": sum(1 for t in tasks if t.get("is_overdue")),
                     },
                     "focus": focus,
                     "milestones": milestones[:12],
-                    "disclaimer": "Metrics reflect local workspace records and local Git history only, not developer quality.",
+                    "ai_summary": {
+                        "workflows_total": len(workflows),
+                        "workflows_completed": sum(1 for w in workflows if w["status"] == "completed"),
+                        "workflows_by_agent": [{"label": k, "count": v} for k, v in sorted(wf_by_agent.items(), key=lambda kv: kv[1], reverse=True)],
+                        "agent_tasks_by_status": [{"label": k, "count": v} for k, v in sorted(at_by_status.items(), key=lambda kv: kv[1], reverse=True)],
+                    },
+                    "knowledge_summary": {
+                        "entries_total": len(knowledge),
+                        "snippets_total": len(snippets),
+                        "journal_total": len(journal),
+                        "drafts_total": len(drafts),
+                        "kb_by_category": [{"label": k, "count": v} for k, v in sorted(kb_by_cat.items(), key=lambda kv: kv[1], reverse=True)],
+                        "snippets_by_language": [{"label": k, "count": v} for k, v in sorted(sn_by_lang.items(), key=lambda kv: kv[1], reverse=True)],
+                        "drafts_by_type": [{"label": k, "count": v} for k, v in sorted(drafts_by_type.items(), key=lambda kv: kv[1], reverse=True)],
+                    },
+                    "disclaimer": "Metrics reflect actual local workspace records and local Git history only, not developer quality.",
                 },
             )
             return
@@ -798,6 +839,40 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, get_git_diff(project["path"], staged=staged, rel_path=rel or None))
             except SecurityError as exc:
                 self._send_error_json(HTTPStatus.FORBIDDEN, str(exc))
+            return
+
+        # ── DevDesk v3.5 Studio Pro & Activity Timeline ──────────────────────
+        if path == "/api/studio/drafts":
+            pid_raw = query.get("project_id", [None])[0]
+            pid = int(pid_raw) if pid_raw and pid_raw.isdigit() else None
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "drafts": self.server.studio.list_drafts(project_id=pid, query=query.get("q", [None])[0]),
+                    "doc_types": STUDIO_DOC_TYPES,
+                },
+            )
+            return
+
+        if path == "/api/activity":
+            days_raw = query.get("days", ["30"])[0]
+            days = max(1, min(int(days_raw) if days_raw.isdigit() else 30, 365))
+            pid_raw = query.get("project_id", [None])[0]
+            pid = int(pid_raw) if pid_raw and pid_raw.isdigit() else None
+            projects = db.list_projects()
+            git_map = self.server.git_cache.get_many([p["path"] for p in projects])
+            res = aggregate_activity(
+                db=db,
+                v3=self.server.v3,
+                ai_center=self.server.ai_center,
+                studio=self.server.studio,
+                git_map=git_map,
+                days=days,
+                project_id=pid,
+                event_type=query.get("type", ["all"])[0],
+                query=query.get("q", [None])[0],
+            )
+            self._send_json(HTTPStatus.OK, res)
             return
 
         if path == "/api/settings":
@@ -1203,6 +1278,35 @@ class DevDeskHandler(BaseHTTPRequestHandler):
         if m_pt:
             self._send_json(HTTPStatus.CREATED, {"task": self.server.ai_center.add_plan_task(int(m_pt.group(1)), body)})
             return
+        if path == "/api/studio/generate":
+            pid_raw = body.get("project_id")
+            if not pid_raw:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "project_id is required.")
+                return
+            pid = int(pid_raw)
+            project = db.get_project(pid)
+            if not project:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Project not found.")
+                return
+            git_st = self.server.git_cache.get(project["path"])
+            intel = inspect_project_intelligence(project, git_st)
+            profile = db.get_portfolio_profile(pid)
+            done = [t for t in db.list_tasks(project_id=pid) if t.get("status") == "completed"]
+            content = generate_studio_document(
+                doc_type=str(body.get("doc_type") or "github_readme"),
+                project=project,
+                profile=profile,
+                intel=intel,
+                completed_tasks=done,
+                recent_commits=git_st.get("recent_commits") or [],
+            )
+            self._send_json(HTTPStatus.OK, {"content_markdown": content, "char_count": len(content), "approx_tokens": max(1, round(len(content) / 4)) if content else 0})
+            return
+
+        if path == "/api/studio/drafts":
+            self._send_json(HTTPStatus.CREATED, {"draft": self.server.studio.create_draft(body)})
+            return
+
         if path == "/api/explorer/search":
             pid_raw = body.get("project_id")
             if not pid_raw:
@@ -1352,6 +1456,14 @@ class DevDeskHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(HTTPStatus.OK, {"task": upd})
             return
+        m_dr = re.fullmatch(r"/api/studio/drafts/(\d+)", path)
+        if m_dr:
+            upd = self.server.studio.update_draft(int(m_dr.group(1)), body)
+            if not upd:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Draft not found.")
+                return
+            self._send_json(HTTPStatus.OK, {"draft": upd})
+            return
 
         m_ms = re.fullmatch(r"/api/milestones/(\d+)", path)
         if m_ms:
@@ -1478,6 +1590,7 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             (r"/api/ai-workflows/(\d+)", self.server.ai_center.delete_workflow, "AI workflow"),
             (r"/api/ai-plans/(\d+)", self.server.ai_center.delete_plan, "AI session plan"),
             (r"/api/ai-plan-tasks/(\d+)", self.server.ai_center.delete_plan_task, "AI plan task"),
+            (r"/api/studio/drafts/(\d+)", self.server.studio.delete_draft, "Portfolio draft"),
         ):
             m = re.fullmatch(pattern, path)
             if m:

@@ -7,6 +7,7 @@ import { icon } from "./icons.js";
 import { openPalette } from "./palette.js";
 import { applyAppearance, navigate, parseHash, state } from "./state.js";
 import { closeModal, escapeHtml, formatDuration, openContextMenu, openModal, setWorkspaceStatus, toast } from "./ui.js";
+import { renderActivity } from "./views/activity.js";
 import { renderAiAgents } from "./views/ai_agents.js";
 import { renderAiHandoff } from "./views/ai_handoff.js";
 import { renderAiPlanner } from "./views/ai_planner.js";
@@ -68,7 +69,8 @@ const NAV_GROUPS = [
     items: [
       { id: "intelligence", label: "Project Intel", href: "#/intelligence", icon: "search" },
       { id: "explorer", label: "Code Explorer", href: "#/explorer", icon: "fileText" },
-      { id: "focus", label: "Focus Mode", href: "#/focus", icon: "clock" },
+      { id: "activity", label: "Activity Timeline", href: "#/activity", icon: "clock" },
+      { id: "focus", label: "Focus Mode", href: "#/focus", icon: "play" },
       { id: "dependencies", label: "Dependencies", href: "#/dependencies", icon: "database" },
       { id: "environment", label: "Environment", href: "#/environment", icon: "settings" },
       { id: "portfolio", label: "Portfolio Studio", href: "#/portfolio", icon: "briefcase" },
@@ -329,6 +331,7 @@ async function renderCurrentRoute() {
     dependencies: "Dependency Intelligence",
     intelligence: "Project Intelligence Center",
     explorer: "Local Code Explorer",
+    activity: "Activity Timeline",
     focus: "Focus Mode",
     storage: "Storage Intelligence",
     system: "System Monitor",
@@ -360,6 +363,7 @@ async function renderCurrentRoute() {
     case "dependencies": await renderDependencies(root); break;
     case "intelligence": await renderIntelligence(root, state.route.param); break;
     case "explorer": await renderCodeExplorer(root, state.route.param); break;
+    case "activity": await renderActivity(root); break;
     case "focus": await renderFocus(root, hooks); break;
     case "storage": await renderStorage(root); break;
     case "system": await renderSystem(root); break;

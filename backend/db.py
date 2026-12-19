@@ -1408,6 +1408,11 @@ class Database:
                     (like, like),
                 ):
                     results.append({"kind": "plan", "id": r["id"], "title": r["name"], "sub": f"Session plan · {r['agent_id']}", "href": "#/ai-planner"})
+                for r in conn.execute(
+                    "SELECT id, title, doc_type FROM portfolio_drafts WHERE title LIKE ? OR content_markdown LIKE ? LIMIT 4",
+                    (like, like),
+                ):
+                    results.append({"kind": "portfolio", "id": r["id"], "title": r["title"], "sub": f"Draft · {r['doc_type']}", "href": "#/portfolio"})
             finally:
                 conn.close()
         return results[: max(1, min(limit, 50))]
@@ -1431,6 +1436,7 @@ class Database:
                     "ai_workflows",
                     "ai_session_plans",
                     "ai_plan_tasks",
+                    "portfolio_drafts",
                 ):
                     try:
                         v3_dump[tbl] = [dict(r) for r in c.execute(f"SELECT * FROM {tbl}").fetchall()]
