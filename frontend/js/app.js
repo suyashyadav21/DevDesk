@@ -13,11 +13,13 @@ import { renderAiPlanner } from "./views/ai_planner.js";
 import { renderAiQuotas } from "./views/ai_quotas.js";
 import { renderAiWorkflows } from "./views/ai_workflows.js";
 import { renderAnalytics } from "./views/analytics.js";
+import { renderCodeExplorer } from "./views/code_explorer.js";
 import { renderCommandVault } from "./views/command_vault.js";
 import { renderDependencies } from "./views/dependencies.js";
 import { renderEnvironment } from "./views/environment.js";
 import { renderFocus } from "./views/focus.js";
 import { renderGitActivity } from "./views/git_activity.js";
+import { renderIntelligence } from "./views/intelligence.js";
 import { renderJournal } from "./views/journal.js";
 import { renderKnowledge } from "./views/knowledge.js";
 import { renderLauncher } from "./views/launcher.js";
@@ -64,6 +66,8 @@ const NAV_GROUPS = [
   {
     label: "Intelligence",
     items: [
+      { id: "intelligence", label: "Project Intel", href: "#/intelligence", icon: "search" },
+      { id: "explorer", label: "Code Explorer", href: "#/explorer", icon: "fileText" },
       { id: "focus", label: "Focus Mode", href: "#/focus", icon: "clock" },
       { id: "dependencies", label: "Dependencies", href: "#/dependencies", icon: "database" },
       { id: "environment", label: "Environment", href: "#/environment", icon: "settings" },
@@ -323,6 +327,8 @@ async function renderCurrentRoute() {
     launcher: "Workspace Launcher",
     environment: "Environment Inspector",
     dependencies: "Dependency Intelligence",
+    intelligence: "Project Intelligence Center",
+    explorer: "Local Code Explorer",
     focus: "Focus Mode",
     storage: "Storage Intelligence",
     system: "System Monitor",
@@ -352,6 +358,8 @@ async function renderCurrentRoute() {
     case "launcher": await renderLauncher(root); break;
     case "environment": await renderEnvironment(root); break;
     case "dependencies": await renderDependencies(root); break;
+    case "intelligence": await renderIntelligence(root, state.route.param); break;
+    case "explorer": await renderCodeExplorer(root, state.route.param); break;
     case "focus": await renderFocus(root, hooks); break;
     case "storage": await renderStorage(root); break;
     case "system": await renderSystem(root); break;

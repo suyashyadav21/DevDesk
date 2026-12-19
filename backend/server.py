@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from .actions import open_in_explorer, open_in_powershell
 from .ai_center import AICenterRepository
+from .code_explorer import get_git_diff, list_directory, read_source_file, search_project_text
+from .project_intel import build_project_intelligence
 from .backup import (
     build_json_export_payload,
     create_sqlite_backup,
@@ -733,6 +735,71 @@ class DevDeskHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"projects": [inspect_project_dependencies(p) for p in projects]})
             return
 
+        # ── DevDesk v3.4 Intelligence & Read-Only Code Explorer ──────────────
+        if path == "/api/intelligence":
+            pid_raw = query.get("project_id", [None])[0]
+            force = query.get("refresh", ["0"])[0] == "1"
+            if not pid_raw or not pid_raw.isdigit():
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Valid project_id is required.")
+                return
+            project = db.get_project(int(pid_raw))
+            if not project:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Project not found.")
+                return
+            git_st = self.server.git_cache.get(project["path"], force_refresh=force)
+            report = build_project_intelligence(project, git_st, db.list_tasks(project_id=project["id"]), db.list_milestones(project_id=project["id"]), force=force)
+            self._send_json(HTTPStatus.OK, report)
+            return
+
+        if path == "/api/explorer/tree":
+            pid_raw = query.get("project_id", [None])[0]
+            rel = query.get("path", [""])[0]
+            if not pid_raw or not pid_raw.isdigit():
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Valid project_id is required.")
+                return
+            project = db.get_project(int(pid_raw))
+            if not project:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Project not found.")
+                return
+            try:
+                self._send_json(HTTPStatus.OK, list_directory(project["path"], rel))
+            except SecurityError as exc:
+                self._send_error_json(HTTPStatus.FORBIDDEN, str(exc))
+            return
+
+        if path == "/api/explorer/file":
+            pid_raw = query.get("project_id", [None])[0]
+            rel = query.get("path", [""])[0]
+            if not pid_raw or not pid_raw.isdigit():
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Valid project_id is required.")
+                return
+            project = db.get_project(int(pid_raw))
+            if not project:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Project not found.")
+                return
+            try:
+                self._send_json(HTTPStatus.OK, read_source_file(project["path"], rel))
+            except SecurityError as exc:
+                self._send_error_json(HTTPStatus.FORBIDDEN, str(exc))
+            return
+
+        if path == "/api/explorer/diff":
+            pid_raw = query.get("project_id", [None])[0]
+            staged = query.get("staged", ["0"])[0] == "1"
+            rel = query.get("path", [None])[0]
+            if not pid_raw or not pid_raw.isdigit():
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "Valid project_id is required.")
+                return
+            project = db.get_project(int(pid_raw))
+            if not project:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Project not found.")
+                return
+            try:
+                self._send_json(HTTPStatus.OK, get_git_diff(project["path"], staged=staged, rel_path=rel or None))
+            except SecurityError as exc:
+                self._send_error_json(HTTPStatus.FORBIDDEN, str(exc))
+            return
+
         if path == "/api/settings":
             self._send_json(
                 HTTPStatus.OK,
@@ -1135,6 +1202,28 @@ class DevDeskHandler(BaseHTTPRequestHandler):
         m_pt = re.fullmatch(r"/api/ai-plans/(\d+)/tasks", path)
         if m_pt:
             self._send_json(HTTPStatus.CREATED, {"task": self.server.ai_center.add_plan_task(int(m_pt.group(1)), body)})
+            return
+        if path == "/api/explorer/search":
+            pid_raw = body.get("project_id")
+            if not pid_raw:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, "project_id is required.")
+                return
+            project = db.get_project(int(pid_raw))
+            if not project:
+                self._send_error_json(HTTPStatus.NOT_FOUND, "Project not found.")
+                return
+            try:
+                exts = body.get("extensions") if isinstance(body.get("extensions"), list) else None
+                res = search_project_text(
+                    project["path"],
+                    str(body.get("query") or ""),
+                    case_sensitive=bool(body.get("case_sensitive", False)),
+                    extensions=exts,
+                    path_filter=str(body.get("path_filter") or ""),
+                )
+                self._send_json(HTTPStatus.OK, res)
+            except (ValueError, SecurityError) as exc:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
             return
         m_wlaunch = re.fullmatch(r"/api/workspaces/(\d+)/launch", path)
         if m_wlaunch:

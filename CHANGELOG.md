@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.4.0 — 2026-12-20
+
+### Added
+- **Project Intelligence Center** (`backend/project_intel.py`, `frontend/js/views/intelligence.js`): Bounded read-only inspection reporting source file count, approx LOC, docs/README/LICENSE/AGENTS.md/tests/manifests/lockfiles, Git state/divergence, DevDesk tasks/milestones, and deterministic actionable recommendations (cached with explicit refresh).
+- **Local Code Explorer** (`backend/code_explorer.py`, `frontend/js/views/code_explorer.js`): Strictly read-only, project-root-confined lazy-loaded file tree, line-numbered safe syntax-highlighted source viewer, word wrap, Markdown preview, bounded literal project-wide text search, and read-only staged/unstaged Git diff viewer.
+- **AI Context Basket Integration**: Explicitly collect files or Git diffs inside Code Explorer with live char/approx token budget meter, truncation indicator, copy, and one-click save as linked AI Workflow.
+
+### Security
+- Blocks path traversal, absolute path injection, null bytes, symlinks/junctions/reparse points, sensitive files (`.env*`, keys, credentials, `.git`, `.db`, `.log`), oversized files (`> 512 KB`), and binary previews.
+
 ## v3.3.0 — 2026-12-20
 
 ### Added

@@ -410,7 +410,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.3.0")
+        self.assertEqual(health["version"], "3.4.0")
         self.assertEqual(health["schema_version"], 4)
 
         # Add project
@@ -457,6 +457,81 @@ class BackupAndApiTests(unittest.TestCase):
         # Backup import validation rejects malformed payloads
         with self.assertRaises(ValueError):
             validate_import_payload({"bad": "data"})
+
+
+class CodeExplorerAndIntelTests(unittest.TestCase):
+    def _make_sample(self, tmp: str) -> Path:
+        repo = Path(tmp) / "ce_repo"
+        _init_temp_repo(repo, with_commit=True, dirty=True)
+        (repo / "src").mkdir()
+        (repo / "src" / "hello.py").write_text("def greet():\n    return 'HelloWorldToken'\n", encoding="utf-8")
+        (repo / ".env").write_text("SECRET=NEVER_EXPOSE", encoding="utf-8")
+        (repo / "big.txt").write_bytes(b"A" * (600 * 1024))
+        (repo / "bin.dat").write_bytes(b"abc\x00def")
+        return repo
+
+    def test_explorer_tree_and_sensitive_exclusion(self) -> None:
+        from backend.code_explorer import list_directory
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_sample(tmp)
+            names = [e["name"] for e in list_directory(str(repo))["entries"]]
+            self.assertIn("src", names)
+            self.assertNotIn(".env", names)
+            self.assertNotIn(".git", names)
+
+    def test_explorer_path_traversal_and_sensitive_rejected(self) -> None:
+        from backend.code_explorer import read_source_file
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_sample(tmp)
+            with self.assertRaises(SecurityError):
+                read_source_file(str(repo), "../outside.txt")
+            with self.assertRaises(SecurityError):
+                read_source_file(str(repo), ".env")
+            with self.assertRaises(SecurityError):
+                read_source_file(str(repo), "C:\\Windows\\System32\\cmd.exe")
+
+    def test_explorer_oversized_and_binary_handling(self) -> None:
+        from backend.code_explorer import read_source_file
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_sample(tmp)
+            with self.assertRaises(SecurityError):
+                read_source_file(str(repo), "big.txt")
+            bin_res = read_source_file(str(repo), "bin.dat")
+            self.assertTrue(bin_res["is_binary"])
+            self.assertEqual(bin_res["content"], "")
+
+    def test_explorer_search_and_cancellation(self) -> None:
+        from backend.code_explorer import search_project_text
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_sample(tmp)
+            res = search_project_text(str(repo), "HelloWorldToken", extensions=[".py"])
+            self.assertEqual(len(res["matches"]), 1)
+            self.assertEqual(res["matches"][0]["rel_path"], "src/hello.py")
+            # Cancelled search stops safely
+            ev = threading.Event()
+            ev.set()
+            res_c = search_project_text(str(repo), "HelloWorldToken", cancel_event=ev)
+            self.assertTrue(res_c["truncated"])
+            self.assertEqual(len(res_c["matches"]), 0)
+
+    def test_explorer_git_diff_readonly(self) -> None:
+        from backend.code_explorer import get_git_diff
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_sample(tmp)
+            diff = get_git_diff(str(repo), staged=False)
+            self.assertIn("Modified.", diff["diff"])
+            self.assertGreaterEqual(diff["added"], 1)
+
+    def test_project_intelligence_report(self) -> None:
+        from backend.project_intel import build_project_intelligence
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._make_sample(tmp)
+            st = get_repo_status_uncached(str(repo))
+            rep = build_project_intelligence({"id": 999, "name": "ce_repo", "path": str(repo), "description": ""}, st, [], [], force=True)
+            self.assertTrue(rep["documentation"]["has_readme"])
+            self.assertTrue(rep["repository"]["is_dirty"])
+            self.assertGreater(rep["structure"]["approx_loc"], 0)
+            self.assertTrue(any("Uncommitted" in r["message"] for r in rep["recommendations"]))
 
 
 if __name__ == "__main__":
