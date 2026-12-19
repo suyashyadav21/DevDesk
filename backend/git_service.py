@@ -18,8 +18,15 @@ CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
 def _run_git(repo_path: Path, args: list[str], timeout: int = GIT_TIMEOUT_SEC) -> tuple[int, str, str]:
-    """Run a strictly read-only git command with shell=False and a timeout."""
-    cmd = ["git", "-c", "color.ui=false", *args]
+    """Run a strictly read-only git command with shell=False, timeout, and repo-hook guards."""
+    cmd = [
+        "git",
+        "-c", "color.ui=false",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.pager=cat",
+        "-c", "gc.auto=0",
+        *args,
+    ]
     try:
         proc = subprocess.run(
             cmd,

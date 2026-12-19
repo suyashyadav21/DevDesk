@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.7.0 — 2026-12-20
+
+### Security & Reliability Hardening
+- **Git subprocess hardening** (`backend/git_service.py`, `backend/code_explorer.py`): Added `-c core.fsmonitor=false -c core.pager=cat -c gc.auto=0` and `--no-textconv --no-ext-diff` to prevent untrusted repository configs from executing external monitors/filters during read-only inspection.
+- **Sensitive Git diff filtering** (`backend/code_explorer.py`): `_filter_sensitive_diff()` strips unified diff sections for sensitive/excluded files (`.env*`, `*.key`, credentials, etc.).
+- **Windows UNC / device / ADS path blocking** (`backend/code_explorer.py`): Explicitly rejects `\\`, `//`, and `:` (drive prefixes & Alternate Data Streams) in Code Explorer paths.
+- **Unified API error boundary** (`backend/server.py`): `_safe_dispatch()` maps invalid parameters to clean JSON `400`, `SecurityError` to `403`, and unexpected errors to sanitized `500` without leaking stack traces.
+- **Audit Documentation**: Added `SECURITY_AUDIT.md` and `KNOWN_LIMITATIONS.md`.
+
 ## v3.6.0 — 2026-12-20
 
 ### Added

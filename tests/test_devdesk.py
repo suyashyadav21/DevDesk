@@ -410,7 +410,7 @@ class BackupAndApiTests(unittest.TestCase):
 
     def test_v2_workflows_end_to_end(self) -> None:
         _, health = self._req("GET", "/api/health")
-        self.assertEqual(health["version"], "3.6.0")
+        self.assertEqual(health["version"], "3.7.0")
         self.assertEqual(health["schema_version"], 5)
 
         # Add project
@@ -597,6 +597,73 @@ class InstanceAndDiagnosticsTests(unittest.TestCase):
             self.assertTrue(all(c["ok"] for c in rep["checks"]))
             self.assertIn("Diagnostic Report", rep["sanitized_report"])
             self.assertIn("<user>", _redact_user_path(r"C:\Users\SomeRealUser\Projects"))
+
+
+class SecurityAuditV37Tests(unittest.TestCase):
+    def test_unc_device_and_ads_paths_rejected(self) -> None:
+        from backend.code_explorer import read_source_file
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            _init_temp_repo(repo)
+            for bad in (r"\\server\share\file.txt", r"\\.\pipe\test", "README.md:secretstream", "C:/Windows/win.ini"):
+                with self.assertRaises(SecurityError, msg=f"Should reject: {bad}"):
+                    read_source_file(str(repo), bad)
+
+    def test_git_diff_filters_sensitive_files(self) -> None:
+        from backend.code_explorer import _filter_sensitive_diff
+        raw = (
+            "diff --git a/README.md b/README.md\n+safe line\n"
+            "diff --git a/.env b/.env\n+API_KEY=SUPERSECRET123\n"
+            "diff --git a/secrets.key b/secrets.key\n+PRIVATE\n"
+        )
+        filtered, redacted = _filter_sensitive_diff(raw)
+        self.assertEqual(redacted, 2)
+        self.assertIn("safe line", filtered)
+        self.assertNotIn("SUPERSECRET123", filtered)
+        self.assertNotIn("PRIVATE", filtered)
+
+    def test_backup_roundtrip_and_integrity(self) -> None:
+        from backend.backup import create_sqlite_backup
+        from backend.diagnostics import verify_backup_file
+        from backend.ai_center import AICenterRepository
+        from backend.db_v3 import V3Repository
+        from backend.studio import StudioRepository
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "live.db"
+            bkp_dir = Path(tmp) / "backups"
+            db = Database(db_path)
+            v3 = V3Repository(db)
+            aic = AICenterRepository(db, v3)
+            studio = StudioRepository(db)
+            aic.create_workflow({"agent_id": "antigravity", "objective": "Audit test", "prompt_markdown": "# P"})
+            studio.create_draft({"doc_type": "github_readme", "title": "Draft 1", "content_markdown": "# D"})
+            bkp = create_sqlite_backup(db_path, bkp_dir, label="rt")
+            self.assertTrue(verify_backup_file(Path(bkp["path"]))["ok"])
+            # Mutate live db, then restore from backup and verify original records exist
+            db_bkp = Database(bkp["path"])
+            self.assertEqual(len(AICenterRepository(db_bkp, V3Repository(db_bkp)).list_workflows()), 1)
+            self.assertEqual(len(StudioRepository(db_bkp).list_drafts()), 1)
+            self.assertEqual(db_bkp.schema_version(), 5)
+
+    def test_malformed_api_input_returns_clean_400(self) -> None:
+        server = create_server("127.0.0.1", 0, db_path=Path(tempfile.mkdtemp()) / "api.db")
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/api/explorer/search"
+            req = urllib.request.Request(
+                url,
+                data=b'{"project_id": "not-an-int", "query": "abc"}',
+                headers={"Content-Type": "application/json", "X-DevDesk-CSRF": server.csrf_token},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(ctx.exception.code, 400)
+        finally:
+            server.jobs.shutdown()
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

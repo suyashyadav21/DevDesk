@@ -94,11 +94,14 @@ def _is_excluded_entry(name: str, is_dir: bool, ext: str = "") -> bool:
 
 def _resolve_safe_rel_path(project_root: str, rel_path: str) -> tuple[Path, Path]:
     """Validate and resolve a relative path strictly inside project_root."""
-    if "\x00" in (rel_path or ""):
+    raw = rel_path or ""
+    if "\x00" in raw:
         raise SecurityError("Null byte rejected in path.")
-    cleaned = (rel_path or "").replace("\\", "/").lstrip("/")
-    if cleaned.startswith("/") or (len(cleaned) >= 2 and cleaned[1] == ":"):
-        raise SecurityError("Absolute paths are not allowed.")
+    if raw.startswith(("\\\\", "//")):
+        raise SecurityError("UNC and device paths are not allowed.")
+    if ":" in raw:
+        raise SecurityError("Drive prefixes and alternate data streams are not allowed.")
+    cleaned = raw.replace("\\", "/").lstrip("/")
     parts = [p for p in cleaned.split("/") if p and p != "."]
     if any(p == ".." for p in parts):
         raise SecurityError("Path traversal rejected.")
@@ -325,10 +328,49 @@ def search_project_text(
     }
 
 
+def _filter_sensitive_diff(raw_diff: str) -> tuple[str, int]:
+    """Strip unified diff sections belonging to sensitive or excluded files."""
+    if not raw_diff:
+        return "", 0
+    kept_blocks: list[str] = []
+    redacted_count = 0
+    current_lines: list[str] = []
+    skip_current = False
+
+    for line in raw_diff.splitlines(keepends=True):
+        if line.startswith("diff --git "):
+            if current_lines and not skip_current:
+                kept_blocks.append("".join(current_lines))
+            current_lines = [line]
+            skip_current = False
+            # Extract b/<path> segment conservatively
+            parts = line.strip().split(" b/", 1)
+            if len(parts) == 2:
+                rel = parts[1].strip()
+                p = Path(rel)
+                if _is_excluded_entry(p.name, False, p.suffix):
+                    skip_current = True
+                    redacted_count += 1
+        else:
+            current_lines.append(line)
+
+    if current_lines and not skip_current:
+        kept_blocks.append("".join(current_lines))
+    return "".join(kept_blocks), redacted_count
+
+
 def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | None = None) -> dict[str, Any]:
-    """Read-only Git diff output with strict argument arrays and truncation cap."""
+    """Read-only Git diff output with strict argument arrays, fsmonitor guard & sensitive filtering."""
     root = Path(project_root).resolve(strict=True)
-    args = ["git", "-c", "color.ui=false", "diff", "--no-ext-diff"]
+    args = [
+        "git",
+        "-c", "color.ui=false",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.pager=cat",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+    ]
     if staged:
         args.append("--cached")
     if rel_path:
@@ -347,11 +389,11 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
             creationflags=CREATE_NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
-        return {"diff": "", "truncated": False, "added": 0, "removed": 0, "error": "Git diff timed out."}
+        return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": "Git diff timed out."}
     except OSError as exc:
-        return {"diff": "", "truncated": False, "added": 0, "removed": 0, "error": str(exc)}
+        return {"diff": "", "truncated": False, "added": 0, "removed": 0, "redacted_files": 0, "error": str(exc)}
 
-    out = proc.stdout or ""
+    out, redacted_files = _filter_sensitive_diff(proc.stdout or "")
     truncated = len(out) > MAX_DIFF_CHARS
     if truncated:
         out = out[:MAX_DIFF_CHARS] + "\n... (diff truncated at 80 KB safety limit)"
@@ -363,6 +405,7 @@ def get_git_diff(project_root: str, *, staged: bool = False, rel_path: str | Non
         "diff": out,
         "added": added,
         "removed": removed,
+        "redacted_files": redacted_files,
         "truncated": truncated,
         "error": (proc.stderr or "").strip() if proc.returncode != 0 else None,
     }

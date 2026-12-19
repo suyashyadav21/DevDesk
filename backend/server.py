@@ -171,13 +171,16 @@ class DevDeskHandler(BaseHTTPRequestHandler):
 
     def _send_error_json(self, status: int, message: str) -> None:
         # Drain small unread request body on Windows loopback so 403/400 responses
-        # are never aborted with WinError 10053 (TCP RST).
-        try:
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if 0 < length <= 65536 and self.rfile is not None:
-                self.rfile.read(length)
-        except Exception:
-            pass
+        # are never aborted with WinError 10053 (TCP RST). Only drain if
+        # _read_json_body() has not already consumed the body.
+        if not getattr(self, "_body_read", False):
+            try:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                if 0 < length <= 65536 and self.rfile is not None:
+                    self.rfile.read(length)
+                    self._body_read = True
+            except Exception:
+                pass
         self._send_json(status, {"error": message})
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -189,8 +192,11 @@ class DevDeskHandler(BaseHTTPRequestHandler):
         if length < 0 or length > 6 * 1024 * 1024:
             raise ValueError("Request body size out of allowed range.")
         if length == 0:
+            self._body_read = True
             return {}
-        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        raw = self.rfile.read(length)
+        self._body_read = True
+        data = json.loads(raw.decode("utf-8"))
         if not isinstance(data, dict):
             raise ValueError("JSON payload must be an object.")
         return data
@@ -224,34 +230,49 @@ class DevDeskHandler(BaseHTTPRequestHandler):
 
     # ── HTTP Dispatch ────────────────────────────────────────────────────────
 
+    def _safe_dispatch(self, fn, *args) -> None:
+        try:
+            fn(*args)
+        except (ValueError, TypeError) as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc) or "Invalid request parameter.")
+        except SecurityError as exc:
+            self._send_error_json(HTTPStatus.FORBIDDEN, str(exc))
+        except Exception:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal server error.")
+
     def do_GET(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._check_host_and_origin():
             return
         parsed = urlparse(self.path)
         if parsed.path.startswith("/api/"):
-            self._handle_api_get(parsed.path, parse_qs(parsed.query))
+            self._safe_dispatch(self._handle_api_get, parsed.path, parse_qs(parsed.query))
             return
         self._serve_static(parsed.path)
 
     def do_POST(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._check_host_and_origin() or not self._check_csrf():
             return
-        self._handle_api_post(urlparse(self.path).path)
+        self._safe_dispatch(self._handle_api_post, urlparse(self.path).path)
 
     def do_PATCH(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._check_host_and_origin() or not self._check_csrf():
             return
-        self._handle_api_patch(urlparse(self.path).path)
+        self._safe_dispatch(self._handle_api_patch, urlparse(self.path).path)
 
     def do_PUT(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._check_host_and_origin() or not self._check_csrf():
             return
-        self._handle_api_patch(urlparse(self.path).path)
+        self._safe_dispatch(self._handle_api_patch, urlparse(self.path).path)
 
     def do_DELETE(self) -> None:  # noqa: N802
+        self._body_read = False
         if not self._check_host_and_origin() or not self._check_csrf():
             return
-        self._handle_api_delete(urlparse(self.path).path)
+        self._safe_dispatch(self._handle_api_delete, urlparse(self.path).path)
 
     # ── Static Files ─────────────────────────────────────────────────────────
 
